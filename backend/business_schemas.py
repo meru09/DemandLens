@@ -74,3 +74,10 @@ class DatasetProcessingResponse(BaseModel):
     retained_rows: int
     removed_rows: int
     cleaning_report: dict
+
+
+class DatasetListItemResponse(BaseModel):
+    dataset_id: int
+    original_filename: str
+    status: str
+    uploaded_at: datetime

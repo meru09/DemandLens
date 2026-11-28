@@ -1,6 +1,5 @@
 
 from datetime import date
-
 from pydantic import BaseModel
 
 
@@ -53,3 +52,23 @@ class DashboardSummaryResponse(BaseModel):
     total_products: int
     total_transactions: int
     average_units_per_week: float
+
+
+class BusinessProductsResponse(BaseModel):
+    business_id: int
+    dataset_id: int
+    total_products: int
+    products: list[str]
+
+
+class BusinessSalesHistoryPoint(BaseModel):
+    week_ending: date
+    units_sold: float
+
+
+class BusinessSalesHistoryResponse(BaseModel):
+    business_id: int
+    dataset_id: int
+    stock_code: str
+    total_weeks: int
+    history: list[BusinessSalesHistoryPoint]

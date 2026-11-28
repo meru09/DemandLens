@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.auth import router as auth_router
 from backend.business import router as business_router
 from backend.database import Base, engine
+from backend.business_products import router as business_products_router
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +41,7 @@ app = FastAPI(
 
 app.include_router(auth_router)
 app.include_router(business_router)
-
+app.include_router(business_products_router)
 
 app.add_middleware(
     CORSMiddleware,

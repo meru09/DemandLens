@@ -22,7 +22,8 @@ from backend.business_schemas import (
     DatasetPreviewResponse,
     DatasetMappingRequest,
     DatasetMappingResponse,
-    DatasetProcessingResponse
+    DatasetProcessingResponse,
+    DatasetListItemResponse,
 )
 
 from backend.dataset_validation import ( DatasetValidationError, inspect_dataset,)
@@ -446,3 +447,31 @@ def process_business_dataset(
         removed_rows=report["removed_rows"],
         cleaning_report=report,
     )
+
+
+
+@router.get(
+    "/{business_id}/datasets",
+    response_model=list[DatasetListItemResponse],
+)
+def list_business_datasets(
+    business_id: int,
+    current_business: Business = Depends(get_current_business),
+    db: Session = Depends(get_db),
+):
+    datasets = (
+        db.query(Dataset)
+        .filter(Dataset.business_id == current_business.id)
+        .order_by(Dataset.uploaded_at.desc())
+        .all()
+    )
+
+    return [
+        DatasetListItemResponse(
+            dataset_id=dataset.id,
+            original_filename=dataset.original_filename,
+            status=dataset.status,
+            uploaded_at=dataset.uploaded_at,
+        )
+        for dataset in datasets
+    ]

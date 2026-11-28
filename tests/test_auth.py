@@ -480,3 +480,64 @@ def test_preview_nonexistent_dataset_returns_404(client):
     )
 
     assert response.status_code == 404
+
+
+
+def test_business_owner_can_list_own_datasets(
+    client, monkeypatch, tmp_path
+):
+    _, business_id, headers, dataset_id = upload_test_dataset(
+        client, monkeypatch, tmp_path, "owner@demandlens.com"
+    )
+
+    response = client.get(
+        f"/businesses/{business_id}/datasets",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    datasets = response.json()
+
+    assert len(datasets) == 1
+    assert datasets[0]["dataset_id"] == dataset_id
+    assert datasets[0]["original_filename"] == "sales.csv"
+    assert datasets[0]["status"] == "uploaded"
+    assert "uploaded_at" in datasets[0]
+
+
+def test_user_cannot_list_another_business_datasets(
+    client, monkeypatch, tmp_path
+):
+    _, _, first_headers, _ = upload_test_dataset(
+        client, monkeypatch, tmp_path, "first@demandlens.com"
+    )
+
+    _, second_business_id, _, _ = upload_test_dataset(
+        client, monkeypatch, tmp_path, "second@demandlens.com"
+    )
+
+    response = client.get(
+        f"/businesses/{second_business_id}/datasets",
+        headers=first_headers,
+    )
+
+    assert response.status_code == 404
+
+
+def test_business_with_no_datasets_returns_empty_list(client):
+    registration = register_user(client)
+    data = registration.json()
+
+    business_id = data["business"]["id"]
+    headers = {
+        "Authorization": f"Bearer {data['access_token']}"
+    }
+
+    response = client.get(
+        f"/businesses/{business_id}/datasets",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
