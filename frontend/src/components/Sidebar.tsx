@@ -111,6 +111,13 @@ export default function Sidebar() {
         >
           Dashboard
         </Link>
+        <Link
+          href="/datasets/upload"
+          onClick={() => setIsOpen(false)}
+          className="block rounded-lg px-4 py-3 text-sm font-medium text-text-secondary transition hover:bg-surface-active hover:text-primary"
+        >
+           Datasets
+        </Link>
       </nav>
 
       {/* Version */}

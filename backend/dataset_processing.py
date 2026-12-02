@@ -64,6 +64,119 @@ def read_uploaded_dataset(file_path: str | Path) -> pd.DataFrame:
     return dataframe
 
 
+
+def validate_dataset_mapping(
+    file_path: str | Path,
+    date_column: str,
+    product_column: str,
+    quantity_column: str,
+) -> None:
+    """
+    Validate that selected columns contain data compatible with
+    their intended roles. Raises DatasetProcessingError if invalid.
+    """
+
+    dataframe = read_uploaded_dataset(file_path)
+
+    selected_columns = {
+        "date": date_column.strip(),
+        "product": product_column.strip(),
+        "quantity": quantity_column.strip(),
+    }
+
+    # Each field must use a different column.
+    if len(set(selected_columns.values())) != 3:
+        raise DatasetProcessingError(
+            "Date, product, and quantity must use different columns."
+        )
+
+    # All selected columns must exist.
+    missing_columns = [
+        column
+        for column in selected_columns.values()
+        if column not in dataframe.columns
+    ]
+
+    if missing_columns:
+        raise DatasetProcessingError(
+            f"Selected columns were not found: {missing_columns}"
+        )
+
+    def get_nonempty_values(column: str) -> pd.Series:
+        values = dataframe[column]
+        mask = values.notna() & values.astype("string").str.strip().ne("")
+        return values[mask]
+
+    # 1. Validate the date column.
+    date_values = get_nonempty_values(selected_columns["date"])
+
+    if date_values.empty:
+        raise DatasetProcessingError(
+            "The selected date column contains no values."
+        )
+
+    numeric_date_ratio = pd.to_numeric(
+        date_values, errors="coerce"
+    ).notna().mean()
+
+    if numeric_date_ratio >= 0.8:
+        raise DatasetProcessingError(
+            "The selected date column appears to contain numeric values, "
+            "not dates. Please choose a column containing dates."
+        )
+
+    parsed_dates = pd.to_datetime(date_values, errors="coerce")
+
+    valid_date_ratio = parsed_dates.notna().mean()
+
+    if valid_date_ratio < 0.8:
+        raise DatasetProcessingError(
+            "The selected date column contains values that cannot "
+            "be recognized as dates. Please choose another column."
+        )
+
+    # 2. Validate the product column.
+    product_values = get_nonempty_values(selected_columns["product"])
+
+    if product_values.empty:
+        raise DatasetProcessingError(
+            "The selected product column contains no values."
+        )
+
+    parsed_product_dates = pd.to_datetime(
+        product_values, errors="coerce"
+    )
+
+    product_date_ratio = parsed_product_dates.notna().mean()
+
+    if product_date_ratio >= 0.8:
+        raise DatasetProcessingError(
+            "The selected product column appears to contain dates. "
+            "Please choose a column containing product identifiers."
+        )
+
+    # 3. Validate the quantity column.
+    quantity_values = get_nonempty_values(selected_columns["quantity"])
+
+    if quantity_values.empty:
+        raise DatasetProcessingError(
+            "The selected quantity column contains no values."
+        )
+
+    numeric_quantities = pd.to_numeric(
+        quantity_values, errors="coerce"
+    )
+
+    valid_quantity_ratio = numeric_quantities.notna().mean()
+
+    if valid_quantity_ratio < 0.8:
+        raise DatasetProcessingError(
+            "The selected quantity column must contain numeric values. "
+            "Please choose another column."
+        )
+
+
+
 def process_uploaded_dataset(
     file_path: str | Path,
     date_column: str,

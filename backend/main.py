@@ -43,6 +43,7 @@ app.include_router(auth_router)
 app.include_router(business_router)
 app.include_router(business_products_router)
 
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -50,9 +51,10 @@ app.add_middleware(
         "http://127.0.0.1:3000",
     ],
     allow_credentials=False,
-    allow_methods=["GET ,POST"],
+    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
     allow_headers=["*"],
 )
+
 
 
 @lru_cache(maxsize=1)

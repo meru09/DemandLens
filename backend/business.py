@@ -27,7 +27,7 @@ from backend.business_schemas import (
 )
 
 from backend.dataset_validation import ( DatasetValidationError, inspect_dataset,)
-from backend.dataset_processing import ( DatasetProcessingError, process_uploaded_dataset,)
+from backend.dataset_processing import ( DatasetProcessingError, process_uploaded_dataset,  validate_dataset_mapping,)
 
 
 router = APIRouter(prefix="/businesses", tags=["Businesses"])
@@ -293,6 +293,19 @@ def map_dataset_columns(
             status_code=400,
             detail=f"Columns not found in dataset: {missing_columns}",
         )
+    # Validate the actual contents of the selected columns.
+    try:
+        validate_dataset_mapping(
+            file_path=dataset.file_path,
+            date_column=mapping.date_column,
+            product_column=mapping.product_column,
+            quantity_column=mapping.quantity_column,
+        )
+    except DatasetProcessingError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
     dataset.date_column = mapping.date_column
     dataset.product_column = mapping.product_column
