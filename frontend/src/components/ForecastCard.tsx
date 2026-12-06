@@ -1,19 +1,27 @@
+import Link from "next/link";
 import type { ForecastHorizonResponse } from "@/types/api";
 
 type ForecastCardProps = {
   forecast: ForecastHorizonResponse;
+  averageWeeklyUnits?: number | null;
+  exploreHref?: string;
 };
 
 function formatDate(value: string) {
-  return new Date(`${value}T00:00:00Z`).toLocaleDateString(
-    "en-US",
-    {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC",
-    }
-  );
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function formatFullDate(value: string) {
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 function formatUnits(value: number) {
@@ -31,94 +39,116 @@ function modelLabel(model: string) {
 
 export default function ForecastCard({
   forecast,
+  averageWeeklyUnits = null,
+  exploreHref,
 }: ForecastCardProps) {
   const totalPredictedUnits = forecast.forecasts.reduce(
     (total, point) => total + point.predicted_units,
     0
   );
 
+  const horizonCount = forecast.forecasts.length;
+  const horizonTitle =
+    horizonCount === 1
+      ? "One-week outlook"
+      : horizonCount === 2
+        ? "Two-week outlook"
+        : "Three-week outlook";
+
   return (
     <section
       aria-labelledby="forecast-summary-title"
-      className="overflow-hidden rounded-2xl border border-border/70 bg-surface-card"
+      className="dl-surface rounded-lg p-lg flex flex-col gap-md"
     >
-      <div className="h-1 bg-gradient-to-r from-forecast via-primary to-transparent" />
-      <div className="p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-forecast">
-              Product outlook
-            </p>
-            <h2
-              id="forecast-summary-title"
-              className="mt-2 font-display text-lg font-semibold text-foreground"
-            >
-              Next three weeks
-            </h2>
-          </div>
-          <span className="rounded-full border border-border px-2.5 py-1 text-[10px] text-text-muted">
-            Historical data
-          </span>
-        </div>
-
-        <div className="mt-5 rounded-xl bg-surface-raised p-4">
-          <p className="text-xs text-text-muted">
-            Predicted units across the three weeks
-          </p>
-          <p className="mt-2 font-display text-3xl font-semibold text-foreground">
-            {formatUnits(totalPredictedUnits)}
+      <div className="flex items-center justify-between gap-sm">
+        <div>
+          <h2
+            id="forecast-summary-title"
+            className="font-label text-label-lg text-on-surface-elevated"
+          >
+            {horizonTitle}
+          </h2>
+          <p className="font-metric text-metric-sm text-secondary-muted">
+            SKU {forecast.stock_code}
           </p>
         </div>
-
-        <div className="mt-5 overflow-hidden rounded-xl border border-border/70">
-          <div className="grid grid-cols-[0.6fr_1.4fr_0.8fr] gap-2 bg-surface-elevated px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">
-            <span>Week</span>
-            <span>Forecast date</span>
-            <span className="text-right">Units</span>
-          </div>
-          <ol className="divide-y divide-border/70">
-            {forecast.forecasts.map((point, index) => (
-              <li
-                key={point.forecast_date}
-                className="grid grid-cols-[0.6fr_1.4fr_0.8fr] items-center gap-2 px-3 py-3 text-xs"
-              >
-                <span className="font-mono text-forecast">
-                  W+{index + 1}
-                </span>
-                <time
-                  dateTime={point.forecast_date}
-                  className="text-text-secondary"
-                >
-                  {formatDate(point.forecast_date)}
-                </time>
-                <span className="text-right font-mono text-foreground">
-                  {formatUnits(point.predicted_units)}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        <dl className="mt-5 space-y-3 text-xs">
-          <div className="flex items-start justify-between gap-3">
-            <dt className="text-text-muted">Forecast origin</dt>
-            <dd className="text-right text-text-secondary">
-              {formatDate(forecast.forecast_origin)}
-            </dd>
-          </div>
-          <div className="flex items-start justify-between gap-3">
-            <dt className="text-text-muted">Model</dt>
-            <dd className="max-w-[65%] text-right text-text-secondary">
-              {modelLabel(forecast.model)}
-            </dd>
-          </div>
-        </dl>
-
-        <p className="mt-5 border-t border-border/70 pt-4 text-xs leading-relaxed text-text-muted">
-          Forecast dates follow the latest available weekly observation in the
-          historical dataset; they are not current-date demand guarantees.
-        </p>
+        {exploreHref && (
+          <Link
+            href={exploreHref}
+            className="font-label text-label-md text-chart-forecast hover:underline shrink-0"
+          >
+            Explore
+          </Link>
+        )}
       </div>
+
+      <div className="bg-surface-deep/70 rounded px-md py-sm flex items-baseline justify-between gap-sm">
+        <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+          Total ({horizonCount}w)
+        </span>
+        <span className="font-metric text-metric-lg text-chart-forecast tabular-nums">
+          {formatUnits(totalPredictedUnits)} units
+        </span>
+      </div>
+
+      <ol className="flex flex-col divide-y divide-outline/15">
+        {forecast.forecasts.map((point, index) => {
+          const vsAvgPct =
+            averageWeeklyUnits && averageWeeklyUnits > 0
+              ? ((point.predicted_units - averageWeeklyUnits) /
+                  averageWeeklyUnits) *
+                100
+              : null;
+
+          return (
+            <li
+              key={point.forecast_date}
+              className="py-sm flex items-center justify-between gap-md"
+            >
+              <div>
+                <span className="font-body text-body-sm text-on-surface block">
+                  Week +{index + 1} ({formatDate(point.forecast_date)})
+                </span>
+                {averageWeeklyUnits !== null && averageWeeklyUnits > 0 && (
+                  <span className="font-body text-body-sm text-secondary-muted">
+                    vs. avg ({formatUnits(averageWeeklyUnits)})
+                  </span>
+                )}
+              </div>
+              <div className="text-right">
+                <span className="font-metric text-metric-sm text-chart-forecast tabular-nums block">
+                  {formatUnits(point.predicted_units)} units
+                </span>
+                {vsAvgPct !== null && (
+                  <span
+                    className={`font-metric text-metric-sm tabular-nums ${
+                      vsAvgPct >= 0 ? "text-chart-forecast" : "text-warning"
+                    }`}
+                  >
+                    {vsAvgPct >= 0 ? "+" : ""}
+                    {vsAvgPct.toFixed(1)}%
+                  </span>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      <dl className="pt-sm border-t border-outline/15 flex flex-col gap-xs font-body text-body-sm">
+        <div className="flex items-center justify-between gap-sm">
+          <dt className="text-secondary-muted">Origin</dt>
+          <dd className="font-metric text-metric-sm text-on-surface tabular-nums">
+            {formatFullDate(forecast.forecast_origin)}
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-sm">
+          <dt className="text-secondary-muted">Model</dt>
+          <dd className="text-secondary-muted text-right">
+            {modelLabel(forecast.model)}
+          </dd>
+        </div>
+      </dl>
     </section>
   );
 }

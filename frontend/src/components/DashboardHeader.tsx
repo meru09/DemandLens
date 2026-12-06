@@ -4,14 +4,11 @@ type DashboardHeaderProps = {
 };
 
 function formatDate(value: string) {
-  return new Date(`${value}T00:00:00Z`).toLocaleDateString(
-    "en-US",
-    {
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    }
-  );
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 export default function DashboardHeader({
@@ -19,30 +16,25 @@ export default function DashboardHeader({
   datasetEnd,
 }: DashboardHeaderProps) {
   return (
-    <header className="mb-8 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-      <div>
-        <p className="mb-3 text-xs font-semibold tracking-[0.24em] text-primary">
-          RETAIL INTELLIGENCE
-        </p>
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-          DemandLens Dashboard
+    <header className="flex flex-col md:flex-row md:items-end justify-between gap-md pb-lg border-b border-outline/20">
+      <div className="flex flex-col gap-xs">
+        <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+          Retail intelligence
+        </span>
+        <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+          Demand Overview
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-text-secondary">
-          Explore observed sales and a three-week product demand forecast.
-        </p>
-        <p className="mt-2 text-xs text-text-muted">
-          Historical dataset: {formatDate(datasetStart)} –{" "}
-          {formatDate(datasetEnd)}
+        <p className="font-body text-body-md text-secondary-muted">
+          Historical dataset:{" "}
+          <span className="font-metric text-metric-sm text-on-surface">
+            {formatDate(datasetStart)} – {formatDate(datasetEnd)}
+          </span>
         </p>
       </div>
 
-      <div className="inline-flex w-fit items-center gap-2 rounded-full border border-forecast/30 bg-forecast/10 px-3 py-2 text-xs font-medium text-forecast">
-        <span
-          aria-hidden="true"
-          className="h-1.5 w-1.5 rounded-full bg-forecast"
-        />
-        3-week forecast horizon
-      </div>
+      <span className="inline-flex items-center gap-xs px-sm py-xs rounded bg-primary-tint/30 text-chart-forecast border border-chart-forecast/30 whitespace-nowrap w-fit">
+        <span className="font-label text-label-md">3-week forecast horizon</span>
+      </span>
     </header>
   );
 }

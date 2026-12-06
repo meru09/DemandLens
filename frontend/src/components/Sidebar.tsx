@@ -1,27 +1,55 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { BrandIcon, DemandLensLogo, type IconName } from "@/components/BrandMark";
+import BusinessSwitcher from "@/components/BusinessSwitcher";
 
-export default function Sidebar() {
+type SidebarProps = {
+  businessName?: string;
+  businessRole?: string;
+  userEmail?: string;
+  onSignOut?: () => void;
+};
+
+const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
+  { href: "/dashboard", label: "Overview", icon: "dashboard" },
+  { href: "/datasets", label: "Datasets", icon: "database" },
+  { href: "/products", label: "Products", icon: "inventory_2" },
+  { href: "/forecasts", label: "Forecasts", icon: "trending_up" },
+  { href: "/insights", label: "Insights", icon: "insights" },
+];
+
+function getInitials(email?: string) {
+  if (!email) return "DL";
+  const localPart = email.split("@")[0] ?? "";
+  const tokens = localPart.split(/[._-]+/).filter(Boolean);
+  if (tokens.length >= 2) {
+    return `${tokens[0][0]}${tokens[1][0]}`.toUpperCase();
+  }
+  return localPart.slice(0, 2).toUpperCase() || "DL";
+}
+
+export default function Sidebar({
+  businessName,
+  businessRole,
+  userEmail,
+  onSignOut,
+}: SidebarProps) {
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
 
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
 
-  // Manage keyboard focus and background scrolling
   useEffect(() => {
     if (!isOpen) return;
 
     const menuButton = menuButtonRef.current;
     const previousOverflow = document.body.style.overflow;
-
-    // Prevent background scrolling
     document.body.style.overflow = "hidden";
-
-    // Move focus into the drawer
     closeButtonRef.current?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
@@ -36,13 +64,10 @@ export default function Sidebar() {
       const drawer = drawerRef.current;
       if (!drawer) return;
 
-      const focusableElements =
-        drawer.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        );
-
+      const focusableElements = drawer.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
       const elements = Array.from(focusableElements);
-
       if (elements.length === 0) {
         event.preventDefault();
         return;
@@ -52,100 +77,154 @@ export default function Sidebar() {
       const lastElement = elements[elements.length - 1];
       const activeElement = document.activeElement;
 
-      // Keep keyboard focus inside the drawer
       if (
         !drawer.contains(activeElement) ||
         (event.shiftKey && activeElement === firstElement)
       ) {
         event.preventDefault();
         (event.shiftKey ? lastElement : firstElement).focus();
-      } else if (
-        !event.shiftKey &&
-        activeElement === lastElement
-      ) {
+      } else if (!event.shiftKey && activeElement === lastElement) {
         event.preventDefault();
         firstElement.focus();
       }
     }
 
     document.addEventListener("keydown", handleKeyDown);
-
     return () => {
-     document.body.style.overflow = previousOverflow;
-     document.removeEventListener(
-      "keydown",
-      handleKeyDown
-    );
-
-    // Return focus to the original menu button
-    menuButton?.focus();
-   };
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      menuButton?.focus();
+    };
   }, [isOpen]);
 
+  function isActiveRoute(href: string) {
+    if (href === "/dashboard") {
+      return pathname === "/dashboard";
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }
+
+  const settingsActive = isActiveRoute("/settings");
+  const initials = getInitials(userEmail);
+
   const navigation = (
-    <>
-      {/* Branding */}
-      <div className="mb-12">
-        <h2 className="font-display text-2xl font-bold text-foreground">
-          Demand
-          <span className="text-primary">
-            Lens
+    <div className="flex h-full flex-col justify-between gap-lg">
+      <div className="flex flex-col gap-xl">
+        <div className="px-sm pt-xs">
+          <Link
+            href="/"
+            onClick={() => setIsOpen(false)}
+            className="inline-flex items-center rounded-sm whitespace-nowrap shrink-0"
+          >
+            <DemandLensLogo size={22} />
+          </Link>
+          <div className="mt-sm">
+            <BusinessSwitcher
+              compact
+              onSelectComplete={() => setIsOpen(false)}
+            />
+          </div>
+          {!businessName && null}
+        </div>
+
+        <nav aria-label="Workspace navigation" className="flex flex-col gap-xs">
+          <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted px-sm pb-xs">
+            Workspace
           </span>
-        </h2>
-
-        <p className="mt-1 text-xs text-text-muted">
-          Sales Intelligence
-        </p>
+          {NAV_ITEMS.map((item) => {
+            const active = isActiveRoute(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setIsOpen(false)}
+                className={`flex items-center gap-sm px-sm py-sm rounded-md transition-colors duration-state-change ease-state-change whitespace-nowrap ${
+                  active
+                    ? "bg-primary-tint/35 text-on-surface"
+                    : "text-secondary-muted hover:text-on-surface hover:bg-surface-elevated/55"
+                }`}
+              >
+                <BrandIcon
+                  name={item.icon}
+                  className={`h-[18px] w-[18px] ${
+                    active ? "text-chart-forecast" : ""
+                  }`}
+                />
+                <span className="font-label text-label-md">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
       </div>
 
-      {/* Navigation links */}
-      <nav
-        aria-label="Main navigation"
-        className="space-y-2"
-      >
+      <div className="flex flex-col gap-xs pt-md border-t border-outline/15">
         <Link
-          href="/"
-          aria-current="page"
+          href="/settings"
+          aria-current={settingsActive ? "page" : undefined}
           onClick={() => setIsOpen(false)}
-          className="block rounded-lg border border-primary/30 bg-surface-active px-4 py-3 text-sm font-medium text-primary"
+          className={`flex items-center gap-sm px-sm py-sm rounded-md transition-colors duration-state-change ease-state-change whitespace-nowrap ${
+            settingsActive
+              ? "bg-primary-tint/35 text-on-surface"
+              : "text-secondary-muted hover:text-on-surface hover:bg-surface-elevated/55"
+          }`}
         >
-          Dashboard
+          <BrandIcon
+            name="settings"
+            className={`h-[18px] w-[18px] ${
+              settingsActive ? "text-chart-forecast" : ""
+            }`}
+          />
+          <span className="font-label text-label-md">Settings</span>
         </Link>
-        <Link
-          href="/datasets/upload"
-          onClick={() => setIsOpen(false)}
-          className="block rounded-lg px-4 py-3 text-sm font-medium text-text-secondary transition hover:bg-surface-active hover:text-primary"
-        >
-           Datasets
-        </Link>
-      </nav>
 
-      {/* Version */}
-      <div className="mt-12 border-t border-border pt-6">
-        <p className="text-xs text-text-muted">
-          DemandLens v0.1
-        </p>
+        {userEmail && (
+          <div className="px-sm py-sm flex items-center gap-sm">
+            <div className="w-8 h-8 rounded bg-primary-tint/35 flex items-center justify-center shrink-0">
+              <span className="font-label text-label-md text-chart-forecast">
+                {initials}
+              </span>
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span
+                className="font-label text-label-md text-on-surface truncate"
+                title={userEmail}
+              >
+                {userEmail}
+              </span>
+              <span className="font-body text-body-sm text-secondary-muted truncate capitalize">
+                {businessRole ? `${businessRole} access` : "Workspace member"}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {onSignOut && (
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              onSignOut();
+            }}
+            className="flex items-center gap-sm px-sm py-sm rounded-md text-secondary-muted hover:text-on-surface hover:bg-surface-elevated/55 transition-colors duration-state-change ease-state-change cursor-pointer text-left"
+          >
+            <BrandIcon name="logout" className="h-[18px] w-[18px]" />
+            <span className="font-label text-label-md">Sign out</span>
+          </button>
+        )}
       </div>
-    </>
+    </div>
   );
 
   return (
     <>
-      {/* Desktop sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-border bg-surface-sidebar p-6 md:block">
+      <aside className="hidden lg:flex w-60 shrink-0 bg-surface-deep border-r border-outline/20 min-h-screen flex-col justify-between p-md">
         {navigation}
       </aside>
 
-      {/* Mobile header */}
-      <header className="fixed inset-x-0 top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-surface-sidebar px-5 md:hidden">
-        <Link
-          href="/"
-          className="font-display text-xl font-bold text-foreground"
-        >
-          Demand
-          <span className="text-primary">
-            Lens
-          </span>
+      <header className="fixed inset-x-0 top-0 z-30 flex h-16 items-center justify-between border-b border-outline/20 bg-surface-deep/95 backdrop-blur-md px-lg lg:hidden">
+        <Link href="/dashboard" className="inline-flex items-center shrink-0">
+          <DemandLensLogo size={22} />
         </Link>
 
         <button
@@ -155,69 +234,43 @@ export default function Sidebar() {
           aria-expanded={isOpen}
           aria-controls="mobile-navigation"
           onClick={() => setIsOpen(true)}
-          className="rounded-lg border border-border p-2 text-primary transition hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="inline-flex items-center justify-center w-10 h-10 rounded border border-outline/20 text-secondary-muted hover:text-on-surface hover:bg-surface-elevated transition-colors duration-state-change ease-state-change"
         >
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
+          <BrandIcon name="menu" className="h-[20px] w-[20px]" />
         </button>
       </header>
 
-      {/* Mobile navigation drawer */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
-          {/* Backdrop */}
+        <div className="fixed inset-0 z-50 lg:hidden">
           <button
             type="button"
             aria-label="Close navigation menu"
             onClick={() => setIsOpen(false)}
             tabIndex={-1}
-            className="absolute inset-0 h-full w-full bg-black/70"
+            className="absolute inset-0 h-full w-full bg-surface-deep/80"
           />
 
-          {/* Drawer */}
           <aside
             ref={drawerRef}
             id="mobile-navigation"
             role="dialog"
             aria-modal="true"
             aria-label="Mobile navigation"
-            className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto border-r border-border bg-surface-sidebar p-6 shadow-2xl"
+            className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col overflow-y-auto border-r border-outline/20 bg-surface-deep p-md"
           >
-            <div className="mb-8 flex justify-end">
+            <div className="mb-md flex justify-end">
               <button
                 ref={closeButtonRef}
                 type="button"
                 aria-label="Close navigation menu"
                 onClick={() => setIsOpen(false)}
-                className="rounded-lg p-2 text-text-secondary transition hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-primary"
+                className="rounded p-sm text-secondary-muted transition-colors duration-state-change ease-state-change hover:bg-surface-elevated hover:text-on-surface"
               >
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
+                <BrandIcon name="close" className="h-[20px] w-[20px]" />
               </button>
             </div>
 
-            {navigation}
+            <div className="flex-1">{navigation}</div>
           </aside>
         </div>
       )}

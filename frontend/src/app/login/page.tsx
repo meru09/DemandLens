@@ -1,19 +1,19 @@
-
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { BrandIcon, DemandLensLogo } from "@/components/BrandMark";
 import { fetchApiJson } from "@/lib/api";
 import { saveToken } from "@/lib/auth";
-import type { LoginResponse, RegisterResponse } from "@/types/api";
+import type { LoginResponse } from "@/types/api";
 
 export default function LoginPage() {
   const router = useRouter();
 
-  const [isRegistering, setIsRegistering] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [businessName, setBusinessName] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -23,33 +23,19 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      if (isRegistering) {
-        const result = await fetchApiJson<RegisterResponse>("/auth/register", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email,
-            password,
-            business_name: businessName,
-          }),
-        });
+      const result = await fetchApiJson<LoginResponse>("/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
 
-        saveToken(result.access_token);
-      } else {
-        const result = await fetchApiJson<LoginResponse>("/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
-        });
-
-        saveToken(result.access_token);
-      }
-
-      router.push("/");
-      router.refresh();
+      saveToken(result.access_token);
+      router.push("/dashboard");
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Unable to sign in. Please try again."
       );
     } finally {
       setLoading(false);
@@ -57,106 +43,204 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#07130f] px-4 py-10 text-white">
-      <div className="w-full max-w-md rounded-2xl border border-emerald-900/50 bg-[#0d1f18] p-8 shadow-2xl">
-        <div className="mb-8">
-          <p className="mb-3 text-sm font-semibold tracking-[0.25em] text-emerald-400">
-            DEMANDLENS
-          </p>
-          <h1 className="text-3xl font-semibold">
-            {isRegistering ? "Create your workspace" : "Welcome back"}
-          </h1>
-          <p className="mt-2 text-sm text-emerald-100/60">
-            {isRegistering
-              ? "Start understanding your business demand."
-              : "Sign in to access your demand intelligence dashboard."}
-          </p>
+    <div className="relative min-h-screen flex flex-col bg-canvas text-on-canvas font-body antialiased">
+      {/* Top Navigation */}
+      <header className="sticky top-0 z-40 bg-surface-deep/90 backdrop-blur-md border-b border-outline/20">
+        <div className="max-w-[1200px] mx-auto px-lg lg:px-2xl h-16 flex items-center justify-between gap-8">
+          <Link
+            href="/"
+            className="flex items-center text-on-surface rounded-sm whitespace-nowrap shrink-0"
+          >
+            <DemandLensLogo size={24} />
+          </Link>
+
+          <nav
+            aria-label="Auth navigation"
+            className="hidden sm:flex items-center gap-xl"
+          >
+            <Link
+              href="/"
+              className="font-label text-label-md text-secondary-muted hover:text-on-surface hover:underline underline-offset-4 transition-colors duration-state-change ease-state-change whitespace-nowrap"
+            >
+              Overview
+            </Link>
+            <Link
+              href="/register"
+              className="font-label text-label-md text-secondary-muted hover:text-on-surface hover:underline underline-offset-4 transition-colors duration-state-change ease-state-change whitespace-nowrap"
+            >
+              Create workspace
+            </Link>
+          </nav>
+
+          <Link
+            href="/register"
+            className="inline-flex items-center justify-center px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0"
+          >
+            <span className="font-label text-label-md">Create workspace</span>
+          </Link>
         </div>
+      </header>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label htmlFor="email" className="mb-2 block text-sm text-emerald-100/80">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className="w-full rounded-lg border border-emerald-900 bg-[#07130f] px-4 py-3 outline-none focus:border-emerald-400"
-              placeholder="you@example.com"
-            />
-          </div>
+      {/* Main Auth Split Container */}
+      <main className="relative flex-1 flex items-center bg-surface-deep dl-hero-atmosphere">
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none opacity-15"
+          preserveAspectRatio="none"
+          viewBox="0 0 1200 640"
+          fill="none"
+          aria-hidden="true"
+        >
+          <line x1="0" y1="160" x2="1200" y2="160" stroke="#334B4F" strokeWidth="1" />
+          <line x1="0" y1="320" x2="1200" y2="320" stroke="#334B4F" strokeWidth="1" />
+          <line x1="0" y1="480" x2="1200" y2="480" stroke="#334B4F" strokeWidth="1" />
+          <line x1="400" y1="0" x2="400" y2="640" stroke="#334B4F" strokeWidth="1" />
+          <line x1="800" y1="0" x2="800" y2="640" stroke="#334B4F" strokeWidth="1" />
+        </svg>
 
-          <div>
-            <label htmlFor="password" className="mb-2 block text-sm text-emerald-100/80">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="w-full rounded-lg border border-emerald-900 bg-[#07130f] px-4 py-3 outline-none focus:border-emerald-400"
-              placeholder="At least 8 characters"
-            />
-          </div>
+        <div className="relative z-10 max-w-[1200px] w-full mx-auto px-lg lg:px-2xl py-2xl">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2xl items-center">
+            {/* Editorial Context Panel */}
+            <div className="hidden lg:flex lg:col-span-6 flex-col gap-lg">
+              <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                DemandLens Workspace
+              </span>
+              <h1 className="font-headline text-display-lg-mobile xl:text-[44px] xl:leading-[50px] text-on-surface text-balance">
+                Return to your SKU forecasts and demand ledger.
+              </h1>
+              <p className="font-body text-body-lg text-secondary-muted max-w-lg text-pretty">
+                Every workspace keeps business datasets, column mappings, and forecast evaluation results scoped to your business.
+              </p>
 
-          {isRegistering && (
-            <div>
-              <label htmlFor="businessName" className="mb-2 block text-sm text-emerald-100/80">
-                Business name
-              </label>
-              <input
-                id="businessName"
-                type="text"
-                required
-                value={businessName}
-                onChange={(event) => setBusinessName(event.target.value)}
-                className="w-full rounded-lg border border-emerald-900 bg-[#07130f] px-4 py-3 outline-none focus:border-emerald-400"
-                placeholder="My Business"
-              />
+              <div className="mt-sm grid grid-cols-3 divide-x divide-outline/20 rounded-md bg-canvas/75 border border-outline/20">
+                <div className="px-md py-md flex flex-col gap-xs">
+                  <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                    Forecast lead
+                  </span>
+                  <span className="font-metric text-metric-md text-chart-forecast">
+                    1–3 Weeks
+                  </span>
+                </div>
+                <div className="px-md py-md flex flex-col gap-xs">
+                  <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                    Benchmarks
+                  </span>
+                  <span className="font-metric text-metric-md text-on-surface">
+                    MAE / RMSE
+                  </span>
+                </div>
+                <div className="px-md py-md flex flex-col gap-xs">
+                  <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                    Isolation
+                  </span>
+                  <span className="font-metric text-metric-md text-on-surface">
+                    Per Business
+                  </span>
+                </div>
+              </div>
             </div>
-          )}
 
-          {error && (
-            <p className="rounded-lg border border-red-900/60 bg-red-950/30 p-3 text-sm text-red-300">
-              {error}
-            </p>
-          )}
+            {/* Sign In Card */}
+            <div className="lg:col-span-6 flex justify-center lg:justify-end">
+              <div className="w-full max-w-md dl-surface-accent rounded-lg p-xl animate-fade-up">
+                <div className="flex flex-col gap-xs">
+                  <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                    Business Authentication
+                  </span>
+                  <h2 className="font-headline text-headline-lg-mobile sm:text-headline-lg text-on-surface-elevated">
+                    Welcome back
+                  </h2>
+                  <p className="font-body text-body-md text-secondary-muted">
+                    Sign in to access your business datasets, SKU demand curves, and three-week forecasts.
+                  </p>
+                </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-emerald-500 px-4 py-3 font-semibold text-[#07130f] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {loading
-              ? "Please wait..."
-              : isRegistering
-                ? "Create account"
-                : "Sign in"}
-          </button>
-        </form>
+                <form onSubmit={handleSubmit} className="mt-lg flex flex-col gap-md">
+                  <div className="flex flex-col gap-xs">
+                    <label
+                      htmlFor="email"
+                      className="font-label text-label-md text-on-surface"
+                    >
+                      Email address
+                    </label>
+                    <input
+                      id="email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      className="w-full rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-md text-on-surface placeholder:text-secondary-muted focus:border-chart-forecast focus:outline-none transition-colors duration-state-change ease-state-change"
+                      placeholder="you@company.com"
+                    />
+                  </div>
 
-        <p className="mt-6 text-center text-sm text-emerald-100/60">
-          {isRegistering
-            ? "Already have an account?"
-            : "New to DemandLens?"}{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setIsRegistering(!isRegistering);
-              setError("");
-            }}
-            className="font-semibold text-emerald-400 hover:text-emerald-300"
-          >
-            {isRegistering ? "Sign in" : "Create an account"}
-          </button>
-        </p>
-      </div>
-    </main>
+                  <div className="flex flex-col gap-xs">
+                    <label
+                      htmlFor="password"
+                      className="font-label text-label-md text-on-surface"
+                    >
+                      Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="password"
+                        type={showPassword ? "text" : "password"}
+                        required
+                        minLength={8}
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        className="w-full rounded bg-surface-deep border border-outline/25 pl-md pr-16 py-sm font-body text-body-md text-on-surface placeholder:text-secondary-muted focus:border-chart-forecast focus:outline-none transition-colors duration-state-change ease-state-change"
+                        placeholder="Enter your password"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute inset-y-0 right-0 px-md font-label text-label-md text-secondary-muted hover:text-on-surface transition-colors cursor-pointer"
+                      >
+                        {showPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {error && (
+                    <div
+                      role="alert"
+                      className="rounded border border-error/40 bg-error/10 p-md font-body text-body-sm text-error"
+                    >
+                      {error}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="mt-xs inline-flex w-full items-center justify-center gap-sm rounded bg-primary px-md py-2.5 font-label text-label-lg text-on-primary hover:bg-primary-hover transition-colors duration-state-change ease-state-change disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                  >
+                    <span>{loading ? "Signing in…" : "Sign in"}</span>
+                    {!loading && (
+                      <BrandIcon name="arrow_forward" className="h-[16px] w-[16px]" />
+                    )}
+                  </button>
+                </form>
+
+                <div className="mt-lg border-t border-outline/20 pt-md flex flex-col gap-sm text-center font-body text-body-sm text-secondary-muted">
+                  <p>
+                    New to DemandLens?{" "}
+                    <Link
+                      href="/register"
+                      className="font-label text-label-md text-chart-forecast hover:underline"
+                    >
+                      Create a business workspace
+                    </Link>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }

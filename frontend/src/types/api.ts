@@ -38,10 +38,24 @@ export type ForecastHorizonMetric = {
   moving_average_rmse: number | null;
 };
 
+export type BacktestComparisonPoint = {
+  week_date: string;
+  origin_date: string;
+  horizon_weeks: number;
+  actual_units: number;
+  predicted_units: number;
+  naive_units: number;
+  error_units: number;
+  abs_error: number;
+  pct_error: number | null;
+};
+
 export type ProductForecastEvaluationResponse = {
   stock_code: string;
   evaluation_method: string;
   metrics: ForecastHorizonMetric[];
+  comparisons?: BacktestComparisonPoint[];
+  comparisons_by_horizon?: Record<number, BacktestComparisonPoint[]>;
 };
 
 export type ProductSearchResponse = {
@@ -100,6 +114,11 @@ export type DatasetListItem = {
   dataset_id: number;
   original_filename: string;
   status: string;
+  row_count?: number | null;
+  date_column?: string | null;
+  product_column?: string | null;
+  quantity_column?: string | null;
+  error_message?: string | null;
   uploaded_at: string;
 };
 
@@ -136,6 +155,11 @@ export type DatasetPreviewResponse = {
   dataset_id: number;
   business_id: number;
   original_filename: string;
+  status?: string;
+  error_message?: string | null;
+  date_column?: string | null;
+  product_column?: string | null;
+  quantity_column?: string | null;
   columns: string[];
   preview: Record<string, string>[];
   sample_row_count: number;
