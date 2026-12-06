@@ -1,3 +1,4 @@
+
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
@@ -104,7 +105,9 @@ function ForecastsWorkbenchContent() {
           token!,
           controller.signal
         );
+
         if (controller.signal.aborted) return;
+
         setCatalogState({
           key,
           products: res.products,
@@ -136,20 +139,28 @@ function ForecastsWorkbenchContent() {
     [datasetKey, catalogState]
   );
 
-  const catalogLoading = Boolean(datasetKey) && catalogState?.key !== datasetKey;
+  const catalogLoading =
+    Boolean(datasetKey) && catalogState?.key !== datasetKey;
+
   const catalogError =
-    datasetKey && catalogState?.key === datasetKey ? catalogState.error : "";
+    datasetKey && catalogState?.key === datasetKey
+      ? catalogState.error
+      : "";
 
   const activeSku = useMemo(() => {
     if (manualSku && products.includes(manualSku)) return manualSku;
+
     if (initialSkuParam && products.includes(initialSkuParam)) {
       return initialSkuParam;
     }
+
     return products[0] ?? null;
   }, [manualSku, initialSkuParam, products]);
 
   const targetKey =
-    datasetKey && activeSku ? `${datasetKey}:${activeSku}:h${horizon}` : null;
+    datasetKey && activeSku
+      ? `${datasetKey}:${activeSku}:h${horizon}`
+      : null;
 
   useEffect(() => {
     if (
@@ -162,6 +173,7 @@ function ForecastsWorkbenchContent() {
     }
 
     const controller = new AbortController();
+
     const key = `${selectedBusinessId}:${selectedDatasetId}:${activeSku}:h${horizon}`;
 
     async function loadForecastWorkbench() {
@@ -173,6 +185,7 @@ function ForecastsWorkbenchContent() {
           token!,
           controller.signal
         );
+
         if (controller.signal.aborted) return;
 
         const [forecastRes, evaluationRes] = await Promise.allSettled([
@@ -201,7 +214,9 @@ function ForecastsWorkbenchContent() {
           forecast:
             forecastRes.status === "fulfilled" ? forecastRes.value : null,
           evaluation:
-            evaluationRes.status === "fulfilled" ? evaluationRes.value : null,
+            evaluationRes.status === "fulfilled"
+              ? evaluationRes.value
+              : null,
           historyError: "",
           forecastError:
             forecastRes.status === "rejected"
@@ -240,6 +255,7 @@ function ForecastsWorkbenchContent() {
 
   const currentData =
     targetKey && workbenchState?.key === targetKey ? workbenchState : null;
+
   const workbenchLoading =
     Boolean(targetKey) && workbenchState?.key !== targetKey;
 
@@ -247,23 +263,18 @@ function ForecastsWorkbenchContent() {
     () => currentData?.history?.history ?? [],
     [currentData]
   );
+
   const historicalAvg = useMemo(() => {
     if (historyRows.length === 0) return null;
+
     const sum = historyRows.reduce((acc, row) => acc + row.UnitsSold, 0);
     return sum / historyRows.length;
   }, [historyRows]);
 
   const recentSeedWeeks = historyRows.slice(-3);
 
-  const selectedHorizonMetric = useMemo(() => {
-    const metrics = currentData?.evaluation?.metrics ?? [];
-    return (
-      metrics.find((m) => m.horizon_weeks === horizon) ??
-      metrics.find((m) => m.horizon_weeks === 3) ??
-      metrics.at(-1) ??
-      null
-    );
-  }, [currentData?.evaluation, horizon]);
+  // Show all evaluation horizons, not only the currently selected forecast horizon.
+  const evaluationMetrics = currentData?.evaluation?.metrics ?? [];
 
   return (
     <AppShell
@@ -278,7 +289,10 @@ function ForecastsWorkbenchContent() {
           }
           className="inline-flex items-center justify-center gap-xs px-md py-sm rounded border border-outline/25 bg-surface-elevated text-on-surface hover:bg-surface-deep font-label text-label-md transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0"
         >
-          <BrandIcon name="insights" className="h-[16px] w-[16px] text-chart-forecast" />
+          <BrandIcon
+            name="insights"
+            className="h-[16px] w-[16px] text-chart-forecast"
+          />
           <span>Evaluation &amp; insights</span>
         </Link>
       }
@@ -289,9 +303,11 @@ function ForecastsWorkbenchContent() {
           <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
             Product-Level Projection
           </span>
+
           <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
             Demand Forecasts
           </h1>
+
           <p className="font-body text-body-md text-secondary-muted max-w-2xl">
             {selectedDataset
               ? `Evaluate expected weekly unit demand per SKU in ${selectedDataset.original_filename} against historical velocity and naive baselines.`
@@ -305,6 +321,7 @@ function ForecastsWorkbenchContent() {
               <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
                 Product / SKU ({products.length.toLocaleString("en-US")})
               </span>
+
               <select
                 aria-label="Select product"
                 disabled={catalogLoading || products.length === 0}
@@ -313,7 +330,11 @@ function ForecastsWorkbenchContent() {
                 className="rounded bg-surface-elevated border border-outline/25 px-md py-sm font-metric text-metric-sm text-on-surface focus:border-chart-forecast focus:outline-none disabled:opacity-50 min-w-[200px]"
               >
                 {products.map((sku) => (
-                  <option key={sku} value={sku} className="bg-surface-deep text-on-surface">
+                  <option
+                    key={sku}
+                    value={sku}
+                    className="bg-surface-deep text-on-surface"
+                  >
                     {sku}
                   </option>
                 ))}
@@ -324,6 +345,7 @@ function ForecastsWorkbenchContent() {
               <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
                 Forecast horizon
               </span>
+
               <div
                 role="group"
                 aria-label="Forecast horizon"
@@ -357,9 +379,12 @@ function ForecastsWorkbenchContent() {
           <h2 className="font-headline text-headline-md text-on-surface-elevated">
             No processed dataset available
           </h2>
+
           <p className="mx-auto mt-sm max-w-md font-body text-body-md text-secondary-muted">
-            Upload and process a business sales file to run 1- to 3-week demand forecasts.
+            Upload and process a business sales file to run 1- to 3-week demand
+            forecasts.
           </p>
+
           <Link
             href="/datasets/upload"
             className="mt-lg inline-flex items-center gap-xs rounded bg-primary px-lg py-sm font-label text-label-lg text-on-primary hover:bg-primary-hover transition-colors duration-state-change ease-state-change"
@@ -382,6 +407,7 @@ function ForecastsWorkbenchContent() {
           {workbenchLoading && (
             <div className="flex flex-col gap-lg">
               <div className="h-80 animate-pulse rounded-md border border-outline/20 bg-surface-elevated" />
+
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg">
                 <div className="h-56 animate-pulse rounded-md border border-outline/20 bg-surface-elevated lg:col-span-5" />
                 <div className="h-56 animate-pulse rounded-md border border-outline/20 bg-surface-elevated lg:col-span-3" />
@@ -418,9 +444,13 @@ function ForecastsWorkbenchContent() {
                       <h3 className="font-title text-title-lg text-on-surface-elevated">
                         Predicted Weekly Units
                       </h3>
+
                       {currentData.forecast && (
                         <span className="font-metric text-metric-sm text-secondary-muted">
-                          Origin {formatShortDate(currentData.forecast.forecast_origin)}
+                          Origin{" "}
+                          {formatShortDate(
+                            currentData.forecast.forecast_origin
+                          )}
                         </span>
                       )}
                     </div>
@@ -430,7 +460,9 @@ function ForecastsWorkbenchContent() {
                         {currentData.forecast.forecasts.map((point, idx) => {
                           const vsAvgPct =
                             historicalAvg && historicalAvg > 0
-                              ? ((point.predicted_units - historicalAvg) / historicalAvg) * 100
+                              ? ((point.predicted_units - historicalAvg) /
+                                  historicalAvg) *
+                                100
                               : null;
 
                           return (
@@ -440,8 +472,10 @@ function ForecastsWorkbenchContent() {
                             >
                               <div>
                                 <span className="font-label text-label-md text-on-surface block">
-                                  Week +{idx + 1} ({formatShortDate(point.forecast_date)})
+                                  Week +{idx + 1} (
+                                  {formatShortDate(point.forecast_date)})
                                 </span>
+
                                 {historicalAvg !== null && (
                                   <span className="font-body text-body-sm text-secondary-muted tabular-nums">
                                     vs. {historyRows.length}-wk avg (
@@ -452,17 +486,24 @@ function ForecastsWorkbenchContent() {
                                   </span>
                                 )}
                               </div>
+
                               <div className="text-right">
                                 <span className="font-metric text-metric-md text-chart-forecast block tabular-nums">
-                                  {point.predicted_units.toLocaleString("en-US", {
-                                    maximumFractionDigits: 1,
-                                  })}{" "}
+                                  {point.predicted_units.toLocaleString(
+                                    "en-US",
+                                    {
+                                      maximumFractionDigits: 1,
+                                    }
+                                  )}{" "}
                                   units
                                 </span>
+
                                 {vsAvgPct !== null && (
                                   <span
                                     className={`font-metric text-metric-sm tabular-nums ${
-                                      vsAvgPct >= 0 ? "text-chart-forecast" : "text-warning"
+                                      vsAvgPct >= 0
+                                        ? "text-chart-forecast"
+                                        : "text-warning"
                                     }`}
                                   >
                                     {vsAvgPct >= 0 ? "+" : ""}
@@ -487,6 +528,7 @@ function ForecastsWorkbenchContent() {
                       <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
                         3-week MA seed inputs
                       </span>
+
                       <div className="grid grid-cols-3 divide-x divide-outline/20 rounded bg-surface-deep/70">
                         {recentSeedWeeks.map((week) => (
                           <div
@@ -496,6 +538,7 @@ function ForecastsWorkbenchContent() {
                             <span className="font-metric text-[11px] text-secondary-muted block">
                               {formatShortDate(week.InvoiceDate)}
                             </span>
+
                             <span className="font-metric text-metric-sm text-on-surface tabular-nums">
                               {week.UnitsSold.toLocaleString("en-US")}
                             </span>
@@ -506,53 +549,109 @@ function ForecastsWorkbenchContent() {
                   )}
                 </article>
 
-                {/* Evaluation & Baseline Comparison */}
-                <article className="lg:col-span-3 dl-surface rounded-md p-lg flex flex-col justify-between gap-md">
+                {/* Evaluation Across All Forecast Horizons */}
+                <article className="lg:col-span-3 dl-surface rounded-md p-lg flex flex-col gap-md">
                   <div className="flex flex-col gap-xs">
                     <h3 className="font-title text-title-lg text-on-surface-elevated">
                       Evaluation Metrics
                     </h3>
+
                     <p className="font-body text-body-sm text-secondary-muted">
-                      {selectedHorizonMetric
-                        ? `Rolling-origin backtest at W+${selectedHorizonMetric.horizon_weeks} (${selectedHorizonMetric.evaluation_origins} origins).`
-                        : "Rolling-origin holdout comparison."}
+                      Rolling-origin backtest across forecast horizons.
                     </p>
                   </div>
 
-                  {selectedHorizonMetric &&
-                  selectedHorizonMetric.moving_average_mae !== null ? (
-                    <div className="flex flex-col divide-y divide-outline/20 rounded bg-surface-deep/70">
-                      <div className="p-md">
-                        <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted block">
-                          MAE (Mean Absolute Error)
-                        </span>
-                        <div className="flex items-baseline justify-between mt-xs gap-sm">
-                          <span className="font-metric text-metric-lg text-chart-forecast tabular-nums">
-                            {formatMetric(selectedHorizonMetric.moving_average_mae)}
-                          </span>
-                          <span className="font-metric text-metric-sm text-secondary-muted tabular-nums">
-                            Naive: {formatMetric(selectedHorizonMetric.naive_mae)}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="p-md">
-                        <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted block">
-                          RMSE (Root Mean Sq. Error)
-                        </span>
-                        <div className="flex items-baseline justify-between mt-xs gap-sm">
-                          <span className="font-metric text-metric-lg text-chart-forecast tabular-nums">
-                            {formatMetric(selectedHorizonMetric.moving_average_rmse)}
-                          </span>
-                          <span className="font-metric text-metric-sm text-secondary-muted tabular-nums">
-                            Naive: {formatMetric(selectedHorizonMetric.naive_rmse)}
-                          </span>
-                        </div>
-                      </div>
+                  {currentData.evaluationError ? (
+                    <div
+                      role="alert"
+                      className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-warning"
+                    >
+                      {currentData.evaluationError}
+                    </div>
+                  ) : evaluationMetrics.length > 0 ? (
+                    <div className="flex flex-col gap-sm">
+                      {evaluationMetrics.map((metric) => {
+                        const hasEvaluation =
+                          metric.evaluation_origins > 0 &&
+                          metric.moving_average_mae != null;
+
+                        return (
+                          <div
+                            key={metric.horizon_weeks}
+                            className="rounded bg-surface-deep/70 p-md flex flex-col gap-sm"
+                          >
+                            <div className="flex items-center justify-between gap-sm">
+                              <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                                W+{metric.horizon_weeks}
+                              </span>
+
+                              <span className="font-metric text-metric-sm text-secondary-muted">
+                                {metric.evaluation_origins}{" "}
+                                {metric.evaluation_origins === 1
+                                  ? "origin"
+                                  : "origins"}
+                              </span>
+                            </div>
+
+                            {hasEvaluation ? (
+                              <div className="flex flex-col gap-xs">
+                                <div className="flex items-center justify-between gap-xs">
+                                  <span className="font-body text-body-sm text-secondary-muted">
+                                    MAE
+                                  </span>
+
+                                  <span className="font-metric text-metric-sm text-chart-forecast tabular-nums">
+                                    {formatMetric(
+                                      metric.moving_average_mae
+                                    )}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-xs">
+                                  <span className="font-body text-body-sm text-secondary-muted">
+                                    Naive MAE
+                                  </span>
+
+                                  <span className="font-metric text-metric-sm text-on-surface tabular-nums">
+                                    {formatMetric(metric.naive_mae)}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-xs">
+                                  <span className="font-body text-body-sm text-secondary-muted">
+                                    RMSE
+                                  </span>
+
+                                  <span className="font-metric text-metric-sm text-chart-forecast tabular-nums">
+                                    {formatMetric(
+                                      metric.moving_average_rmse
+                                    )}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-xs">
+                                  <span className="font-body text-body-sm text-secondary-muted">
+                                    Naive RMSE
+                                  </span>
+
+                                  <span className="font-metric text-metric-sm text-on-surface tabular-nums">
+                                    {formatMetric(metric.naive_rmse)}
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="font-body text-body-sm text-secondary-muted">
+                                Not enough held-out weeks to evaluate this
+                                horizon.
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
-                      {currentData.evaluationError ||
-                        "Insufficient held-out weeks for rolling-origin evaluation."}
+                      No evaluation results are available for this product.
                     </div>
                   )}
                 </article>
@@ -563,25 +662,39 @@ function ForecastsWorkbenchContent() {
                     <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
                       Methodology
                     </span>
+
                     <h3 className="font-title text-title-lg text-on-surface">
                       How this forecast is built
                     </h3>
+
                     <p className="font-body text-body-md text-secondary-muted text-pretty">
-                      Weekly unit totals are aggregated from verified order dates and projected recursively using a 3-week moving average. Predictions are benchmarked against a naive last-week persistence baseline so error reductions remain transparent.
+                      Weekly unit totals are aggregated from verified order
+                      dates and projected recursively using a 3-week moving
+                      average. Predictions are benchmarked against a naive
+                      last-week persistence baseline so error reductions remain
+                      transparent.
                     </p>
                   </div>
 
                   {currentData.forecast && (
                     <div className="pt-sm border-t border-outline/15 flex items-center justify-between gap-sm text-body-sm">
                       <span className="font-metric text-metric-sm text-secondary-muted">
-                        Origin: {formatDate(currentData.forecast.forecast_origin)}
+                        Origin:{" "}
+                        {formatDate(currentData.forecast.forecast_origin)}
                       </span>
+
                       <Link
-                        href={`/insights?sku=${encodeURIComponent(currentData.history.stock_code)}`}
+                        href={`/insights?sku=${encodeURIComponent(
+                          currentData.history.stock_code
+                        )}`}
                         className="inline-flex items-center gap-xs font-label text-label-md text-chart-forecast hover:underline"
                       >
                         <span>Full diagnostics</span>
-                        <BrandIcon name="chevron_right" className="h-[14px] w-[14px]" />
+
+                        <BrandIcon
+                          name="chevron_right"
+                          className="h-[14px] w-[14px]"
+                        />
                       </Link>
                     </div>
                   )}
