@@ -11,6 +11,10 @@ import {
 import { useRouter } from "next/navigation";
 import { ApiError, fetchAuthenticatedJson } from "@/lib/api";
 import { clearToken, getToken } from "@/lib/auth";
+import {
+  resolveSelectedDatasetId,
+  shouldClearSelectedDataset,
+} from "@/lib/workspace-selection";
 import type {
   AuthUser,
   BusinessMembership,
@@ -37,6 +41,12 @@ type WorkspaceContextValue = {
   error: string;
   datasetsError: string;
   requiresAuth: boolean;
+  createBusiness: (businessName: string) => Promise<BusinessMembership>;
+  renameBusiness: (
+    businessId: number,
+    businessName: string
+  ) => Promise<BusinessMembership>;
+  deleteBusiness: (businessId: number) => Promise<void>;
   refreshDatasets: () => Promise<void>;
   retryWorkspace: () => Promise<void>;
   signOut: () => void;
@@ -86,8 +96,14 @@ export function WorkspaceProvider({
   const [requiresAuth, setRequiresAuth] = useState(false);
 
   const setSelectedBusinessId = useCallback((businessId: number | null) => {
+    const previousBusinessId = readStoredId(SELECTED_BUSINESS_KEY);
     setSelectedBusinessIdState(businessId);
     writeStoredId(SELECTED_BUSINESS_KEY, businessId);
+    if (shouldClearSelectedDataset(previousBusinessId, businessId)) {
+      setDatasets([]);
+      setSelectedDatasetIdState(null);
+      writeStoredId(SELECTED_DATASET_KEY, null);
+    }
   }, []);
 
   const setSelectedDatasetId = useCallback((datasetId: number | null) => {
@@ -135,17 +151,13 @@ export function WorkspaceProvider({
         const storedDatasetId = readStoredId(SELECTED_DATASET_KEY);
 
         setSelectedDatasetIdState((currentId) => {
-          const candidateId = currentId ?? storedDatasetId;
-          if (
-            candidateId !== null &&
-            processed.some((item) => item.dataset_id === candidateId)
-          ) {
-            writeStoredId(SELECTED_DATASET_KEY, candidateId);
-            return candidateId;
-          }
-          const fallbackId = processed[0]?.dataset_id ?? null;
-          writeStoredId(SELECTED_DATASET_KEY, fallbackId);
-          return fallbackId;
+          const resolvedId = resolveSelectedDatasetId(
+            processed,
+            currentId,
+            storedDatasetId
+          );
+          writeStoredId(SELECTED_DATASET_KEY, resolvedId);
+          return resolvedId;
         });
       } catch (err) {
         if (signal?.aborted) return;
@@ -209,9 +221,7 @@ export function WorkspaceProvider({
 
       setSelectedBusinessId(nextBusinessId);
 
-      if (nextBusinessId !== null) {
-        await loadDatasetsForBusiness(nextBusinessId, storedToken);
-      } else {
+      if (nextBusinessId === null) {
         setDatasets([]);
         setSelectedDatasetId(null);
       }
@@ -232,7 +242,7 @@ export function WorkspaceProvider({
     } finally {
       setLoading(false);
     }
-  }, [loadDatasetsForBusiness, setSelectedBusinessId, setSelectedDatasetId]);
+  }, [setSelectedBusinessId, setSelectedDatasetId]);
 
   useEffect(() => {
     let active = true;
@@ -264,6 +274,71 @@ export function WorkspaceProvider({
 
     return () => controller.abort();
   }, [token, selectedBusinessId, loadDatasetsForBusiness]);
+
+  const createBusiness = useCallback(
+    async (businessName: string) => {
+      if (!token) {
+        throw new ApiError("Authentication required.", 401);
+      }
+      const created = await fetchAuthenticatedJson<BusinessMembership>(
+        "/businesses",
+        token,
+        {
+          method: "POST",
+          body: JSON.stringify({ business_name: businessName.trim() }),
+        }
+      );
+      setBusinesses((prev) => [...prev, created]);
+      setSelectedBusinessId(created.business_id);
+      return created;
+    },
+    [token, setSelectedBusinessId]
+  );
+
+  const renameBusiness = useCallback(
+    async (businessId: number, businessName: string) => {
+      if (!token) {
+        throw new ApiError("Authentication required.", 401);
+      }
+      const updated = await fetchAuthenticatedJson<BusinessMembership>(
+        `/businesses/${businessId}`,
+        token,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ business_name: businessName.trim() }),
+        }
+      );
+      setBusinesses((prev) =>
+        prev.map((b) =>
+          b.business_id === businessId
+            ? { ...b, business_name: updated.business_name }
+            : b
+        )
+      );
+      return updated;
+    },
+    [token]
+  );
+
+  const deleteBusiness = useCallback(
+    async (businessId: number) => {
+      if (!token) {
+        throw new ApiError("Authentication required.", 401);
+      }
+      await fetchAuthenticatedJson(`/businesses/${businessId}`, token, {
+        method: "DELETE",
+      });
+      setBusinesses((prev) => {
+        const remaining = prev.filter((b) => b.business_id !== businessId);
+        if (selectedBusinessId === businessId) {
+          const nextId = remaining[0]?.business_id ?? null;
+          setSelectedBusinessId(nextId);
+        }
+        return remaining;
+      });
+    },
+    [token, selectedBusinessId, setSelectedBusinessId]
+  );
 
   const refreshDatasets = useCallback(async () => {
     if (!token || selectedBusinessId === null) return;
@@ -312,6 +387,9 @@ export function WorkspaceProvider({
       error,
       datasetsError,
       requiresAuth,
+      createBusiness,
+      renameBusiness,
+      deleteBusiness,
       refreshDatasets,
       retryWorkspace,
       signOut,
@@ -333,6 +411,9 @@ export function WorkspaceProvider({
       error,
       datasetsError,
       requiresAuth,
+      createBusiness,
+      renameBusiness,
+      deleteBusiness,
       refreshDatasets,
       retryWorkspace,
       signOut,

@@ -162,6 +162,12 @@ export type BusinessMembership = {
   role: "owner" | "member";
 };
 
+export type BusinessMemberDetail = {
+  user_id: number;
+  email: string;
+  role: "owner" | "member";
+};
+
 export type DatasetListItem = {
   dataset_id: number;
   original_filename: string;

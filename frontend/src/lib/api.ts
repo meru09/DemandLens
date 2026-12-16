@@ -1,5 +1,5 @@
 export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+  process.env.NEXT_PUBLIC_API_URL?.trim() || "http://localhost:8000"
 ).replace(/\/+$/, "");
 
 export class ApiError extends Error {
@@ -61,10 +61,21 @@ export async function fetchApiJson<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(buildUrl(path), {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), {
+      ...options,
+      headers,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    throw new ApiError(
+      `Unable to reach the DemandLens backend at ${API_BASE_URL}. Please ensure the API server is running.`,
+      0
+    );
+  }
 
   if (!response.ok) {
     const message = await parseErrorMessage(response);

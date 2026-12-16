@@ -238,3 +238,250 @@ def test_ai_insights_api_error_returns_structured_fallback(
     assert data["insights"]["historical_summary"]
     assert data["insights"]["forecast_explanation"]
     assert "test-fake-key-123" not in resp.text
+
+
+def test_build_genai_client_uses_default_endpoint_for_aq_keys(monkeypatch):
+    from backend.gemini_insights import _build_genai_client
+
+    captured = {}
+
+    class DummyClient:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    import google.genai as genai_mod
+
+    monkeypatch.setattr(genai_mod, "Client", DummyClient)
+
+    _build_genai_client("AQ.Ab8testkey")
+    assert "vertexai" not in captured
+    assert captured.get("api_key") == "AQ.Ab8testkey"
+
+    captured.clear()
+    _build_genai_client("AIzaSyTestKey")
+    assert "vertexai" not in captured
+    assert captured.get("api_key") == "AIzaSyTestKey"
+
+
+class _FakeApiError(Exception):
+    def __init__(self, code: int, status: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+class _FakeModels:
+    def __init__(self, handler):
+        self._handler = handler
+
+    def generate_content(self, model, contents, config):
+        return self._handler(model, contents, config)
+
+
+class _FakeClient:
+    def __init__(self, handler):
+        self.models = _FakeModels(handler)
+
+
+class _FakeResponse:
+    def __init__(self, text: str | None):
+        self.text = text
+
+
+def _valid_sections_json() -> str:
+    return GeminiInsightSections(
+        historical_summary="SKU100 averaged 15.0 units/week across 6 weeks.",
+        forecast_explanation="Projected demand rises from 16 to 18 units across W+1 to W+3.",
+        anomalies_and_risks="Short 6-week history limits seasonal validation.",
+        recommendations=[
+            "Track W+1 actuals against the forecast.",
+            "Review demand momentum weekly.",
+        ],
+    ).model_dump_json()
+
+
+def test_primary_503_secondary_model_succeeds(monkeypatch):
+    from backend.gemini_insights import _call_gemini_structured
+
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-2.5-flash")
+    monkeypatch.setattr("backend.gemini_insights.time.sleep", lambda _s: None)
+
+    calls = []
+
+    def handler(model, contents, config):
+        calls.append(model)
+        if model == "gemini-4-hydrogen":
+            raise _FakeApiError(503, "UNAVAILABLE", "High demand")
+        return _FakeResponse(_valid_sections_json())
+
+    monkeypatch.setattr(
+        "backend.gemini_insights._build_genai_client",
+        lambda _key: _FakeClient(handler),
+    )
+
+    result = _call_gemini_structured("fake-key", "gemini-4-hydrogen", {"stock_code": "SKU100"})
+    assert result.historical_summary.startswith("SKU100")
+    assert calls == ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+
+
+def test_all_models_503_returns_deterministic_fallback(client, monkeypatch, tmp_path):
+    headers, business_id, dataset_id = _create_processed_dataset(
+        client, monkeypatch, tmp_path
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-secret-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite")
+    monkeypatch.setattr("backend.gemini_insights.time.sleep", lambda _s: None)
+
+    calls = []
+
+    def handler(model, contents, config):
+        calls.append(model)
+        raise _FakeApiError(503, "UNAVAILABLE", "Model overloaded")
+
+    monkeypatch.setattr(
+        "backend.gemini_insights._build_genai_client",
+        lambda _key: _FakeClient(handler),
+    )
+
+    resp = client.post(
+        f"/businesses/{business_id}/datasets/{dataset_id}/products/SKU100/ai-insights",
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "error"
+    assert data["fallback_used"] is True
+    assert data["insights"]["historical_summary"]
+    assert len(data["insights"]["recommendations"]) >= 1
+    assert calls == [
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+    ]
+    assert "AIza-secret-test-key" not in resp.text
+
+
+def test_429_quota_error_falls_back_gracefully(client, monkeypatch, tmp_path):
+    headers, business_id, dataset_id = _create_processed_dataset(
+        client, monkeypatch, tmp_path
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-quota-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite")
+    monkeypatch.setattr("backend.gemini_insights.time.sleep", lambda _s: None)
+
+    def handler(model, contents, config):
+        raise _FakeApiError(429, "RESOURCE_EXHAUSTED", "Quota exceeded")
+
+    monkeypatch.setattr(
+        "backend.gemini_insights._build_genai_client",
+        lambda _key: _FakeClient(handler),
+    )
+
+    resp = client.post(
+        f"/businesses/{business_id}/datasets/{dataset_id}/products/SKU100/ai-insights",
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "error"
+    assert data["fallback_used"] is True
+    assert "AIza-quota-key" not in resp.text
+
+
+def test_invalid_api_key_fails_fast_without_retrying_or_leaking(
+    client, monkeypatch, tmp_path, caplog
+):
+    headers, business_id, dataset_id = _create_processed_dataset(
+        client, monkeypatch, tmp_path
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-invalid-secret-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-2.5-flash")
+    monkeypatch.setattr("backend.gemini_insights.time.sleep", lambda _s: None)
+
+    calls = []
+
+    def handler(model, contents, config):
+        calls.append(model)
+        raise _FakeApiError(401, "UNAUTHENTICATED", "API key not valid")
+
+    monkeypatch.setattr(
+        "backend.gemini_insights._build_genai_client",
+        lambda _key: _FakeClient(handler),
+    )
+
+    with caplog.at_level("WARNING"):
+        resp = client.post(
+            f"/businesses/{business_id}/datasets/{dataset_id}/products/SKU100/ai-insights",
+            headers=headers,
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "error"
+    assert data["fallback_used"] is True
+    assert calls == ["gemini-4-hydrogen"]
+    assert "AIza-invalid-secret-key" not in resp.text
+    assert "AIza-invalid-secret-key" not in caplog.text
+    assert "authentication/permission" in caplog.text
+
+
+def test_invalid_model_404_skips_retry_and_uses_fallback(monkeypatch):
+    from backend.gemini_insights import _call_gemini_structured
+
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite")
+    monkeypatch.setattr("backend.gemini_insights.time.sleep", lambda _s: None)
+
+    calls = []
+
+    def handler(model, contents, config):
+        calls.append(model)
+        if model == "nonexistent-model":
+            raise _FakeApiError(404, "NOT_FOUND", "Model not found")
+        return _FakeResponse(_valid_sections_json())
+
+    monkeypatch.setattr(
+        "backend.gemini_insights._build_genai_client",
+        lambda _key: _FakeClient(handler),
+    )
+
+    result = _call_gemini_structured("fake-key", "nonexistent-model", {"stock_code": "SKU100"})
+    assert result.historical_summary.startswith("SKU100")
+    assert calls == ["nonexistent-model", "gemini-3.5-flash-lite"]
+
+
+def test_timeout_and_malformed_response_fall_back_to_next_model(monkeypatch):
+    from backend.gemini_insights import _call_gemini_structured
+
+    monkeypatch.setenv(
+        "GEMINI_FALLBACK_MODELS",
+        "gemini-3.5-flash-lite,gemini-3.8-flash",
+    )
+    monkeypatch.setattr("backend.gemini_insights.time.sleep", lambda _s: None)
+
+    calls = []
+
+    def handler(model, contents, config):
+        calls.append(model)
+        if model == "gemini-4-hydrogen":
+            raise _FakeApiError(504, "DEADLINE_EXCEEDED", "Gateway timeout")
+        if model == "gemini-3.5-flash-lite":
+            return _FakeResponse("{not valid json")
+        return _FakeResponse(_valid_sections_json())
+
+    monkeypatch.setattr(
+        "backend.gemini_insights._build_genai_client",
+        lambda _key: _FakeClient(handler),
+    )
+
+    result = _call_gemini_structured("fake-key", "gemini-4-hydrogen", {"stock_code": "SKU100"})
+    assert result.historical_summary.startswith("SKU100")
+    assert calls == [
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+    ]

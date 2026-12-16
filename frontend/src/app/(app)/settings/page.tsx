@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -7,20 +6,31 @@ import AppShell from "@/components/AppShell";
 import { BrandIcon } from "@/components/BrandMark";
 import { fetchAuthenticatedJson } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspace-context";
-import type { AuthBusiness } from "@/types/api";
+import type { AuthBusiness, BusinessMemberDetail } from "@/types/api";
 
 type BusinessDetail = {
   business_id: number;
   business_name: string;
+  created_at?: string | null;
+  member_count?: number;
+  dataset_count?: number;
+  max_upload_size_bytes?: number;
+  allowed_extensions?: string[];
 };
 
-function formatDateTime(value: string | undefined) {
+type SettingsTab = "workspace" | "team" | "account" | "data";
+
+const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
+  { id: "workspace", label: "Workspace" },
+  { id: "team", label: "Team & Permissions" },
+  { id: "account", label: "Account" },
+  { id: "data", label: "Data & Storage" },
+];
+
+function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
-
   const date = new Date(value);
-
   if (Number.isNaN(date.getTime())) return value;
-
   return date.toLocaleString("en-US", {
     year: "numeric",
     month: "short",
@@ -28,6 +38,17 @@ function formatDateTime(value: string | undefined) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function formatBytesLimit(bytes: number | undefined) {
+  if (!bytes || bytes <= 0) return "—";
+  const mb = bytes / (1024 * 1024);
+  return `${mb % 1 === 0 ? mb.toFixed(0) : mb.toFixed(1)} MB`;
+}
+
+function getFileFormat(filename: string) {
+  const ext = filename.split(".").pop()?.toUpperCase();
+  return ext === "XLSX" || ext === "CSV" ? ext : "File";
 }
 
 export default function SettingsPage() {
@@ -38,12 +59,18 @@ export default function SettingsPage() {
     selectedBusinessId,
     selectedBusiness,
     setSelectedBusinessId,
+    createBusiness,
+    renameBusiness,
+    deleteBusiness,
     datasets,
     processedDatasets,
     selectedDatasetId,
     setSelectedDatasetId,
+    refreshDatasets,
     signOut,
   } = useWorkspace();
+
+  const [activeTab, setActiveTab] = useState<SettingsTab>("workspace");
 
   const [businessDetailState, setBusinessDetailState] = useState<{
     businessId: number;
@@ -51,9 +78,63 @@ export default function SettingsPage() {
     error: string;
   } | null>(null);
 
+  // Rename workspace state
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const [confirmingRename, setConfirmingRename] = useState(false);
+  const [savingRename, setSavingRename] = useState(false);
+  const [renameError, setRenameError] = useState("");
+  const [renameSuccess, setRenameSuccess] = useState("");
+
+  // Create workspace state
+  const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false);
+  const [workspaceCreateMsg, setWorkspaceCreateMsg] = useState("");
+  const [workspaceCreateErr, setWorkspaceCreateErr] = useState("");
+
+  // Members state
+  const [membersState, setMembersState] = useState<{
+    businessId: number;
+    members: BusinessMemberDetail[];
+    loading: boolean;
+    error: string;
+  } | null>(null);
+  const [memberEmail, setMemberEmail] = useState("");
+  const [addingMember, setAddingMember] = useState(false);
+  const [memberActionMsg, setMemberActionMsg] = useState("");
+  const [removingUserId, setRemovingUserId] = useState<number | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
+
+  // Delete workspace state
+  const [confirmingDeleteWorkspace, setConfirmingDeleteWorkspace] =
+    useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletingWorkspace, setDeletingWorkspace] = useState(false);
+  const [deleteWorkspaceError, setDeleteWorkspaceError] = useState("");
+  const [deleteWorkspaceSuccess, setDeleteWorkspaceSuccess] = useState("");
+
+  // Account password state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+
+  // Dataset deletion state
+  const [confirmDeleteDatasetId, setConfirmDeleteDatasetId] = useState<
+    number | null
+  >(null);
+  const [deletingDatasetId, setDeletingDatasetId] = useState<number | null>(
+    null
+  );
+  const [datasetActionError, setDatasetActionError] = useState("");
+  const [datasetActionSuccess, setDatasetActionSuccess] = useState("");
+
+  const isOwner = selectedBusiness?.role === "owner";
+
   useEffect(() => {
     if (!token || selectedBusinessId === null) return;
-
     const controller = new AbortController();
     const targetId = selectedBusinessId;
 
@@ -64,15 +145,11 @@ export default function SettingsPage() {
         >(`/businesses/${targetId}`, token!, {
           signal: controller.signal,
         });
-
         if (controller.signal.aborted) return;
-
-        const detail: BusinessDetail = {
-          business_id:
-            "business_id" in res ? res.business_id : res.id,
-          business_name: res.business_name,
-        };
-
+        const detail: BusinessDetail =
+          "business_id" in res
+            ? res
+            : { business_id: res.id, business_name: res.business_name };
         setBusinessDetailState({
           businessId: targetId,
           detail,
@@ -93,9 +170,58 @@ export default function SettingsPage() {
     }
 
     void loadBusinessDetail();
-
     return () => controller.abort();
   }, [token, selectedBusinessId]);
+
+  useEffect(() => {
+    if (!token || selectedBusinessId === null || !isOwner) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const targetId = selectedBusinessId;
+
+    void Promise.resolve().then(() => {
+      if (controller.signal.aborted) return;
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: prev?.businessId === targetId ? prev.members : [],
+        loading: true,
+        error: "",
+      }));
+
+      return fetchAuthenticatedJson<BusinessMemberDetail[]>(
+        `/businesses/${targetId}/members`,
+        token,
+        { signal: controller.signal }
+      )
+        .then((list) => {
+          if (!controller.signal.aborted) {
+            setMembersState({
+              businessId: targetId,
+              members: list,
+              loading: false,
+              error: "",
+            });
+          }
+        })
+        .catch((err) => {
+          if (!controller.signal.aborted) {
+            setMembersState({
+              businessId: targetId,
+              members: [],
+              loading: false,
+              error:
+                err instanceof Error
+                  ? err.message
+                  : "Could not load workspace members.",
+            });
+          }
+        });
+    });
+
+    return () => controller.abort();
+  }, [token, selectedBusinessId, isOwner]);
 
   const verifiedBusiness =
     selectedBusinessId !== null &&
@@ -108,6 +234,271 @@ export default function SettingsPage() {
     businessDetailState?.businessId === selectedBusinessId
       ? businessDetailState.error
       : "";
+
+  const members =
+    isOwner &&
+    selectedBusinessId !== null &&
+    membersState?.businessId === selectedBusinessId
+      ? membersState.members
+      : [];
+  const membersLoading =
+    isOwner &&
+    selectedBusinessId !== null &&
+    (membersState?.businessId !== selectedBusinessId || membersState.loading);
+  const membersError =
+    isOwner &&
+    selectedBusinessId !== null &&
+    membersState?.businessId === selectedBusinessId
+      ? membersState.error
+      : "";
+
+  async function handleSaveRename(event: React.FormEvent) {
+    event.preventDefault();
+    if (selectedBusinessId === null) return;
+    const trimmed = renameValue.trim();
+    if (trimmed.length < 2) {
+      setRenameError("Workspace name must be at least 2 characters.");
+      return;
+    }
+    if (!confirmingRename) {
+      setRenameError("");
+      setConfirmingRename(true);
+      return;
+    }
+    setSavingRename(true);
+    setRenameError("");
+    setRenameSuccess("");
+    try {
+      const updated = await renameBusiness(selectedBusinessId, trimmed);
+      setBusinessDetailState((prev) =>
+        prev && prev.businessId === selectedBusinessId && prev.detail
+          ? {
+              ...prev,
+              detail: { ...prev.detail, business_name: updated.business_name },
+            }
+          : prev
+      );
+      setRenaming(false);
+      setConfirmingRename(false);
+      setRenameSuccess(`Workspace renamed to "${updated.business_name}".`);
+    } catch (err) {
+      setRenameError(
+        err instanceof Error ? err.message : "Could not rename workspace."
+      );
+    } finally {
+      setSavingRename(false);
+    }
+  }
+
+  async function handleCreateWorkspace(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = newWorkspaceName.trim();
+    if (trimmed.length < 2) {
+      setWorkspaceCreateErr("Business name must be at least 2 characters.");
+      return;
+    }
+    setCreatingWorkspace(true);
+    setWorkspaceCreateErr("");
+    setWorkspaceCreateMsg("");
+    try {
+      const created = await createBusiness(trimmed);
+      setNewWorkspaceName("");
+      setWorkspaceCreateMsg(
+        `Created workspace "${created.business_name}" and switched to it.`
+      );
+    } catch (err) {
+      setWorkspaceCreateErr(
+        err instanceof Error ? err.message : "Could not create workspace."
+      );
+    } finally {
+      setCreatingWorkspace(false);
+    }
+  }
+
+  async function handleAddMember(event: React.FormEvent) {
+    event.preventDefault();
+    if (!token || selectedBusinessId === null) return;
+    const targetId = selectedBusinessId;
+    const trimmed = memberEmail.trim();
+    if (!trimmed) {
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: prev?.businessId === targetId ? prev.members : [],
+        loading: false,
+        error: "Enter a registered user email.",
+      }));
+      return;
+    }
+    setAddingMember(true);
+    setMembersState((prev) => ({
+      businessId: targetId,
+      members: prev?.businessId === targetId ? prev.members : [],
+      loading: false,
+      error: "",
+    }));
+    setMemberActionMsg("");
+    try {
+      const added = await fetchAuthenticatedJson<BusinessMemberDetail>(
+        `/businesses/${targetId}/members`,
+        token,
+        {
+          method: "POST",
+          body: JSON.stringify({ email: trimmed, role: "member" }),
+        }
+      );
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: [
+          ...(prev?.businessId === targetId ? prev.members : []),
+          added,
+        ],
+        loading: false,
+        error: "",
+      }));
+      setMemberEmail("");
+      setMemberActionMsg(`Added ${added.email} to this workspace.`);
+    } catch (err) {
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: prev?.businessId === targetId ? prev.members : [],
+        loading: false,
+        error: err instanceof Error ? err.message : "Could not add member.",
+      }));
+    } finally {
+      setAddingMember(false);
+    }
+  }
+
+  async function handleRemoveMember(userId: number) {
+    if (!token || selectedBusinessId === null) return;
+    const targetId = selectedBusinessId;
+    setRemovingUserId(userId);
+    setMembersState((prev) => ({
+      businessId: targetId,
+      members: prev?.businessId === targetId ? prev.members : [],
+      loading: false,
+      error: "",
+    }));
+    setMemberActionMsg("");
+    try {
+      await fetchAuthenticatedJson(
+        `/businesses/${targetId}/members/${userId}`,
+        token,
+        { method: "DELETE" }
+      );
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: (prev?.businessId === targetId ? prev.members : []).filter(
+          (m) => m.user_id !== userId
+        ),
+        loading: false,
+        error: "",
+      }));
+      setConfirmRemoveId(null);
+      setMemberActionMsg("Member removed from workspace.");
+    } catch (err) {
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: prev?.businessId === targetId ? prev.members : [],
+        loading: false,
+        error: err instanceof Error ? err.message : "Could not remove member.",
+      }));
+    } finally {
+      setRemovingUserId(null);
+    }
+  }
+
+  async function handleDeleteWorkspace(event: React.FormEvent) {
+    event.preventDefault();
+    if (selectedBusinessId === null || !selectedBusiness) return;
+    if (deleteConfirmText.trim() !== selectedBusiness.business_name) {
+      setDeleteWorkspaceError(
+        `Type "${selectedBusiness.business_name}" exactly to confirm deletion.`
+      );
+      return;
+    }
+    setDeletingWorkspace(true);
+    setDeleteWorkspaceError("");
+    setDeleteWorkspaceSuccess("");
+    try {
+      const deletedName = selectedBusiness.business_name;
+      await deleteBusiness(selectedBusinessId);
+      setConfirmingDeleteWorkspace(false);
+      setDeleteConfirmText("");
+      setDeleteWorkspaceSuccess(
+        `Workspace "${deletedName}" was permanently deleted.`
+      );
+    } catch (err) {
+      setDeleteWorkspaceError(
+        err instanceof Error ? err.message : "Could not delete workspace."
+      );
+    } finally {
+      setDeletingWorkspace(false);
+    }
+  }
+
+  async function handleChangePassword(event: React.FormEvent) {
+    event.preventDefault();
+    if (!token) return;
+    setPasswordError("");
+    setPasswordSuccess("");
+    if (newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New password and confirmation do not match.");
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await fetchAuthenticatedJson<{ message: string }>(
+        "/auth/change-password",
+        token,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            current_password: currentPassword,
+            new_password: newPassword,
+            confirm_password: confirmPassword,
+          }),
+        }
+      );
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordSuccess(res.message);
+    } catch (err) {
+      setPasswordError(
+        err instanceof Error ? err.message : "Could not update password."
+      );
+    } finally {
+      setChangingPassword(false);
+    }
+  }
+
+  async function handleDeleteDataset(datasetId: number) {
+    if (!token || selectedBusinessId === null) return;
+    setDeletingDatasetId(datasetId);
+    setDatasetActionError("");
+    setDatasetActionSuccess("");
+    try {
+      await fetchAuthenticatedJson(
+        `/businesses/${selectedBusinessId}/datasets/${datasetId}`,
+        token,
+        { method: "DELETE" }
+      );
+      setConfirmDeleteDatasetId(null);
+      await refreshDatasets();
+      setDatasetActionSuccess(`Dataset #${datasetId} deleted.`);
+    } catch (err) {
+      setDatasetActionError(
+        err instanceof Error ? err.message : "Could not delete dataset."
+      );
+    } finally {
+      setDeletingDatasetId(null);
+    }
+  }
 
   return (
     <AppShell
@@ -124,132 +515,223 @@ export default function SettingsPage() {
         </button>
       }
     >
-      {/* Page Header */}
+      {/* Page Header + Active Context */}
       <header className="flex flex-col gap-xs pb-md border-b border-outline/20">
         <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
-          Workspace Configuration
+          Workspace &amp; Account Administration
         </span>
+        <div className="flex flex-wrap items-center justify-between gap-md">
+          <div>
+            <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+              Settings
+            </h1>
+            <p className="mt-xs font-body text-body-md text-secondary-muted">
+              Manage workspace details, team permissions, account security, and
+              uploaded datasets.
+            </p>
+          </div>
+          {selectedBusiness && (
+            <div className="rounded border border-outline/25 bg-surface-deep px-md py-xs text-body-sm">
+              <span className="text-secondary-muted">Active workspace: </span>
+              <span className="font-label text-on-surface">
+                {selectedBusiness.business_name}
+              </span>
+              <span className="ml-xs font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                ({selectedBusiness.role})
+              </span>
+            </div>
+          )}
+        </div>
 
-        <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
-          Account &amp; Workspace Settings
-        </h1>
-
-        <p className="font-body text-body-md text-secondary-muted max-w-2xl">
-          Review your authenticated account details, active business isolation,
-          and default processed dataset across DemandLens.
-        </p>
+        {/* Section Navigation */}
+        <nav
+          aria-label="Settings sections"
+          className="mt-sm flex flex-wrap gap-xs"
+        >
+          {SETTINGS_TABS.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`rounded px-md py-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+                  active
+                    ? "bg-primary text-on-primary"
+                    : "border border-outline/25 bg-surface-deep text-secondary-muted hover:text-on-surface hover:bg-surface-elevated"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
-      <div className="grid gap-lg lg:grid-cols-2">
-        {/* Account Information */}
-        <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
-          <div>
-            <h2 className="font-headline text-headline-md text-on-surface-elevated">
-              Account profile
-            </h2>
-
-            <p className="mt-xs font-body text-body-sm text-secondary-muted">
-              Authenticated via JWT session.
-            </p>
-          </div>
-
-          <dl className="divide-y divide-outline/15 text-body-sm">
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Email address</dt>
-              <dd className="font-label text-label-md text-on-surface">
-                {user?.email ?? "—"}
-              </dd>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">User ID</dt>
-              <dd className="font-metric text-metric-sm tabular-nums text-chart-forecast">
-                #{user?.id ?? "—"}
-              </dd>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Account created</dt>
-              <dd className="font-metric text-metric-sm tabular-nums text-secondary-muted">
-                {formatDateTime(user?.created_at)}
-              </dd>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-sm pt-md">
-              <dt className="text-secondary-muted">Session control</dt>
-              <dd>
+      {/* SECTION 1: WORKSPACE */}
+      {activeTab === "workspace" && (
+        <div className="grid gap-lg lg:grid-cols-2">
+          {/* Workspace Info + Rename + Create */}
+          <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
+            <div className="flex flex-wrap items-start justify-between gap-sm">
+              <div>
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  Workspace information
+                </h2>
+                <p className="mt-xs font-body text-body-sm text-secondary-muted">
+                  Datasets, SKUs, and forecasts are strictly isolated per
+                  workspace.
+                </p>
+              </div>
+              {isOwner && !renaming && selectedBusinessId !== null && (
                 <button
                   type="button"
-                  onClick={signOut}
-                  className="inline-flex items-center gap-xs rounded border border-error/45 bg-error/10 px-md py-sm font-label text-label-md text-error transition-colors duration-state-change ease-state-change hover:bg-error/20 cursor-pointer"
+                  onClick={() => {
+                    setRenameValue(
+                      verifiedBusiness?.business_name ??
+                        selectedBusiness?.business_name ??
+                        ""
+                    );
+                    setRenaming(true);
+                    setConfirmingRename(false);
+                    setRenameError("");
+                    setRenameSuccess("");
+                  }}
+                  className="rounded border border-outline/25 bg-surface-deep px-sm py-xs font-label text-label-sm text-on-surface hover:border-chart-forecast/50 cursor-pointer"
                 >
-                  <BrandIcon name="logout" className="h-[16px] w-[16px]" />
-                  <span>Sign out of DemandLens</span>
+                  Rename workspace
                 </button>
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        {/* Active Business Workspace */}
-        <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
-          <div>
-            <h2 className="font-headline text-headline-md text-on-surface-elevated">
-              Active business workspace
-            </h2>
-
-            <p className="mt-xs font-body text-body-sm text-secondary-muted">
-              All datasets, SKUs, and forecasts are strictly isolated per
-              business.
-            </p>
-          </div>
-
-          {businessError && (
-            <p role="alert" className="font-body text-body-sm text-error">
-              {businessError}
-            </p>
-          )}
-
-          <dl className="divide-y divide-outline/15 text-body-sm">
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Business name</dt>
-              <dd className="font-label text-label-md text-on-surface">
-                {verifiedBusiness?.business_name ??
-                  selectedBusiness?.business_name ??
-                  "—"}
-              </dd>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Business ID</dt>
-              <dd className="font-metric text-metric-sm tabular-nums text-chart-forecast">
-                #{verifiedBusiness?.business_id ?? selectedBusinessId ?? "—"}
-              </dd>
-            </div>
+            {businessError && (
+              <p role="alert" className="font-body text-body-sm text-error">
+                {businessError}
+              </p>
+            )}
+            {renameSuccess && (
+              <p className="font-body text-body-sm text-chart-forecast">
+                {renameSuccess}
+              </p>
+            )}
 
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Workspace role</dt>
-              <dd className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
-                {selectedBusiness?.role ?? "—"}
-              </dd>
-            </div>
+            {renaming && isOwner && (
+              <form
+                onSubmit={handleSaveRename}
+                className="rounded border border-outline/25 bg-surface-deep/80 p-md flex flex-col gap-sm"
+              >
+                <label
+                  htmlFor="rename-workspace-input"
+                  className="font-eyebrow text-eyebrow uppercase text-secondary-muted"
+                >
+                  New workspace name
+                </label>
+                <input
+                  id="rename-workspace-input"
+                  type="text"
+                  value={renameValue}
+                  onChange={(e) => {
+                    setRenameValue(e.target.value);
+                    setConfirmingRename(false);
+                  }}
+                  disabled={savingRename}
+                  className="rounded bg-surface-deep border border-outline/30 px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
+                />
+                {renameError && (
+                  <p role="alert" className="font-body text-body-sm text-error">
+                    {renameError}
+                  </p>
+                )}
+                {confirmingRename && (
+                  <p className="font-body text-body-sm text-chart-forecast">
+                    Confirm renaming this workspace to &ldquo;
+                    {renameValue.trim()}&rdquo;?
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-sm">
+                  <button
+                    type="submit"
+                    disabled={savingRename}
+                    className="rounded bg-primary px-md py-xs font-label text-label-sm text-on-primary hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingRename
+                      ? "Saving..."
+                      : confirmingRename
+                        ? "Confirm rename"
+                        : "Save name"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingRename}
+                    onClick={() => {
+                      setRenaming(false);
+                      setConfirmingRename(false);
+                      setRenameError("");
+                    }}
+                    className="rounded border border-outline/25 px-md py-xs font-label text-label-sm text-secondary-muted hover:text-on-surface cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <dl className="divide-y divide-outline/15 text-body-sm">
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Business name</dt>
+                <dd className="font-label text-label-md text-on-surface">
+                  {verifiedBusiness?.business_name ??
+                    selectedBusiness?.business_name ??
+                    "—"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Workspace ID</dt>
+                <dd className="font-metric text-metric-sm tabular-nums text-chart-forecast">
+                  #{verifiedBusiness?.business_id ?? selectedBusinessId ?? "—"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Your role</dt>
+                <dd className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                  {selectedBusiness?.role ?? "—"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Created</dt>
+                <dd className="font-metric text-metric-sm text-on-surface">
+                  {formatDateTime(verifiedBusiness?.created_at)}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Team members</dt>
+                <dd className="font-metric text-metric-sm tabular-nums text-on-surface">
+                  {verifiedBusiness?.member_count ?? "—"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Uploaded datasets</dt>
+                <dd className="font-metric text-metric-sm tabular-nums text-on-surface">
+                  {verifiedBusiness?.dataset_count ?? datasets.length}
+                </dd>
+              </div>
+            </dl>
 
             {businesses.length > 1 && (
-              <div className="pt-md">
+              <div className="pt-xs">
                 <label
                   htmlFor="settings-business-select"
                   className="mb-xs block font-eyebrow text-eyebrow uppercase text-secondary-muted"
                 >
-                  Switch active business
+                  Switch active workspace
                 </label>
-
                 <select
                   id="settings-business-select"
                   value={selectedBusinessId ?? ""}
                   onChange={(event) =>
                     setSelectedBusinessId(Number(event.target.value))
                   }
-                  className="w-full rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface transition-colors duration-state-change ease-state-change focus:border-chart-forecast focus:outline-none"
+                  className="w-full rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
                 >
                   {businesses.map((business) => (
                     <option
@@ -263,47 +745,417 @@ export default function SettingsPage() {
                 </select>
               </div>
             )}
-          </dl>
-        </section>
 
+            <form
+              onSubmit={handleCreateWorkspace}
+              className="mt-sm border-t border-outline/15 pt-md flex flex-col gap-sm"
+            >
+              <label
+                htmlFor="new-workspace-name"
+                className="block font-eyebrow text-eyebrow uppercase text-secondary-muted"
+              >
+                Create additional workspace
+              </label>
+              <div className="flex flex-wrap gap-sm">
+                <input
+                  id="new-workspace-name"
+                  type="text"
+                  value={newWorkspaceName}
+                  onChange={(e) => setNewWorkspaceName(e.target.value)}
+                  placeholder="e.g. Regional Warehouse"
+                  disabled={creatingWorkspace}
+                  className="flex-1 min-w-[200px] rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface placeholder:text-secondary-muted focus:border-chart-forecast focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={creatingWorkspace}
+                  className="rounded bg-primary px-md py-sm font-label text-label-md text-on-primary hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
+                >
+                  {creatingWorkspace ? "Creating..." : "Create workspace"}
+                </button>
+              </div>
+              {workspaceCreateErr && (
+                <p role="alert" className="font-body text-body-sm text-error">
+                  {workspaceCreateErr}
+                </p>
+              )}
+              {workspaceCreateMsg && (
+                <p className="font-body text-body-sm text-chart-forecast">
+                  {workspaceCreateMsg}
+                </p>
+              )}
+            </form>
+          </section>
 
-        {/* Dataset & Forecasting Defaults */}
+          {/* Danger Zone: Owner-Only Workspace Deletion */}
+          <section className="dl-surface rounded-md border border-error/35 p-lg flex flex-col gap-md">
+            <div>
+              <span className="font-eyebrow text-eyebrow uppercase text-error">
+                Danger Zone
+              </span>
+              <h2 className="mt-xs font-headline text-headline-md text-on-surface">
+                Delete workspace
+              </h2>
+              <p className="mt-xs font-body text-body-sm text-secondary-muted">
+                Permanently deletes this workspace, its memberships, all
+                uploaded and processed datasets, and associated forecast data.
+                This action cannot be undone.
+              </p>
+            </div>
+
+            {deleteWorkspaceSuccess && (
+              <p className="font-body text-body-sm text-chart-forecast">
+                {deleteWorkspaceSuccess}
+              </p>
+            )}
+
+            {!isOwner ? (
+              <p className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
+                Only the workspace owner can delete this workspace.
+              </p>
+            ) : !confirmingDeleteWorkspace ? (
+              <div>
+                <button
+                  type="button"
+                  disabled={selectedBusinessId === null}
+                  onClick={() => {
+                    setConfirmingDeleteWorkspace(true);
+                    setDeleteConfirmText("");
+                    setDeleteWorkspaceError("");
+                  }}
+                  className="rounded border border-error/50 bg-error/10 px-md py-sm font-label text-label-md text-error hover:bg-error/20 disabled:opacity-60 cursor-pointer"
+                >
+                  Delete workspace
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={handleDeleteWorkspace}
+                className="flex flex-col gap-sm rounded bg-surface-deep/80 border border-error/30 p-md"
+              >
+                <label
+                  htmlFor="delete-workspace-confirm"
+                  className="font-body text-body-sm text-on-surface"
+                >
+                  Type{" "}
+                  <span className="font-label text-error">
+                    {selectedBusiness?.business_name}
+                  </span>{" "}
+                  to permanently delete this workspace:
+                </label>
+                <input
+                  id="delete-workspace-confirm"
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder={
+                    selectedBusiness?.business_name ?? "Workspace name"
+                  }
+                  disabled={deletingWorkspace}
+                  className="rounded bg-surface-deep border border-outline/30 px-md py-sm font-body text-body-sm text-on-surface focus:border-error focus:outline-none"
+                />
+                {deleteWorkspaceError && (
+                  <p role="alert" className="font-body text-body-sm text-error">
+                    {deleteWorkspaceError}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-sm pt-xs">
+                  <button
+                    type="submit"
+                    disabled={deletingWorkspace}
+                    className="rounded bg-error px-md py-sm font-label text-label-md text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  >
+                    {deletingWorkspace
+                      ? "Deleting workspace..."
+                      : "Permanently delete workspace"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingWorkspace}
+                    onClick={() => {
+                      setConfirmingDeleteWorkspace(false);
+                      setDeleteConfirmText("");
+                      setDeleteWorkspaceError("");
+                    }}
+                    className="rounded border border-outline/25 px-md py-sm font-label text-label-md text-secondary-muted hover:text-on-surface cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* SECTION 2: TEAM & PERMISSIONS */}
+      {activeTab === "team" && (
         <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
           <div>
-            <h2 className="font-headline text-headline-md text-on-surface-elevated">
-              Dataset selection
+            <h2 className="font-headline text-headline-md text-on-surface">
+              Team &amp; Permissions
             </h2>
-
             <p className="mt-xs font-body text-body-sm text-secondary-muted">
-              Choose which processed dataset powers Overview, Products,
-              Forecasts, and Insights.
+              Owners can add existing registered users by email or remove
+              non-owner members. Members can view datasets, products, forecasts,
+              and insights.
             </p>
           </div>
 
-          <div className="flex flex-col gap-md">
-            <div className="grid grid-cols-2 divide-x divide-outline/20 rounded bg-surface-deep/70">
-              <div className="p-md">
-                <p className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
-                  Uploaded files
-                </p>
+          {!isOwner ? (
+            <p className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
+              You have <span className="text-on-surface">Member</span> access
+              to this workspace. Only workspace owners can view and manage the
+              team roster.
+            </p>
+          ) : (
+            <>
+              <form onSubmit={handleAddMember} className="flex flex-wrap gap-sm">
+                <input
+                  type="email"
+                  value={memberEmail}
+                  onChange={(e) => setMemberEmail(e.target.value)}
+                  placeholder="Registered user email"
+                  aria-label="Member email"
+                  disabled={addingMember}
+                  className="flex-1 min-w-[220px] rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface placeholder:text-secondary-muted focus:border-chart-forecast focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={addingMember}
+                  className="rounded bg-primary px-md py-sm font-label text-label-md text-on-primary hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
+                >
+                  {addingMember ? "Adding..." : "Add member"}
+                </button>
+              </form>
 
-                <p className="mt-xs font-metric text-metric-lg tabular-nums text-on-surface-elevated">
-                  {datasets.length}
+              {membersError && (
+                <p role="alert" className="font-body text-body-sm text-error">
+                  {membersError}
                 </p>
-              </div>
+              )}
+              {memberActionMsg && (
+                <p className="font-body text-body-sm text-chart-forecast">
+                  {memberActionMsg}
+                </p>
+              )}
 
-              <div className="p-md">
-                <p className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
-                  Processed &amp; ready
+              {membersLoading ? (
+                <p className="font-body text-body-sm text-secondary-muted">
+                  Loading members...
                 </p>
+              ) : members.length === 0 ? (
+                <p className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
+                  No team members found for this workspace.
+                </p>
+              ) : (
+                <ul className="divide-y divide-outline/15 text-body-sm">
+                  {members.map((member) => (
+                    <li
+                      key={member.user_id}
+                      className="flex flex-wrap items-center justify-between gap-sm py-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-label text-label-md text-on-surface truncate">
+                          {member.email}
+                        </p>
+                        <p className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                          {member.role} · User #{member.user_id}
+                        </p>
+                      </div>
 
-                <p className="mt-xs font-metric text-metric-lg tabular-nums text-chart-forecast">
-                  {processedDatasets.length}
-                </p>
-              </div>
+                      {member.role !== "owner" && (
+                        <div className="flex items-center gap-xs">
+                          {confirmRemoveId === member.user_id ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={removingUserId === member.user_id}
+                                onClick={() =>
+                                  void handleRemoveMember(member.user_id)
+                                }
+                                className="rounded border border-error/50 bg-error/15 px-sm py-xs font-label text-label-sm text-error hover:bg-error/25 cursor-pointer"
+                              >
+                                {removingUserId === member.user_id
+                                  ? "Removing..."
+                                  : "Confirm remove"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveId(null)}
+                                className="rounded px-sm py-xs font-label text-label-sm text-secondary-muted hover:text-on-surface cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveId(member.user_id)}
+                              className="rounded border border-outline/25 px-sm py-xs font-label text-label-sm text-secondary-muted hover:border-error/45 hover:text-error cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* SECTION 3: ACCOUNT */}
+      {activeTab === "account" && (
+        <div className="grid gap-lg lg:grid-cols-2">
+          <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
+            <div>
+              <h2 className="font-headline text-headline-md text-on-surface">
+                Account profile
+              </h2>
+              <p className="mt-xs font-body text-body-sm text-secondary-muted">
+                Personal credentials apply across all workspaces you own or
+                belong to.
+              </p>
             </div>
 
-            {processedDatasets.length > 0 ? (
+            <dl className="divide-y divide-outline/15 text-body-sm">
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Email address</dt>
+                <dd className="font-label text-label-md text-on-surface">
+                  {user?.email ?? "—"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">User ID</dt>
+                <dd className="font-metric text-metric-sm tabular-nums text-chart-forecast">
+                  #{user?.id ?? "—"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Account created</dt>
+                <dd className="font-metric text-metric-sm text-on-surface">
+                  {formatDateTime(user?.created_at)}
+                </dd>
+              </div>
+            </dl>
+            <p className="font-body text-body-sm text-secondary-muted">
+              Email addresses are read-only and cannot be changed without
+              verification.
+            </p>
+          </section>
+
+          <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
+            <div>
+              <h2 className="font-headline text-headline-md text-on-surface">
+                Change password
+              </h2>
+              <p className="mt-xs font-body text-body-sm text-secondary-muted">
+                Verify your current password before setting a new password (8+
+                characters).
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleChangePassword}
+              className="flex flex-col gap-sm"
+            >
+              <label className="flex flex-col gap-xs">
+                <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  Current password
+                </span>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                  disabled={changingPassword}
+                  className="rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-xs">
+                <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  New password
+                </span>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                  minLength={8}
+                  disabled={changingPassword}
+                  className="rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-xs">
+                <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  Confirm new password
+                </span>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  minLength={8}
+                  disabled={changingPassword}
+                  className="rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
+                />
+              </label>
+
+              {passwordError && (
+                <p role="alert" className="font-body text-body-sm text-error">
+                  {passwordError}
+                </p>
+              )}
+              {passwordSuccess && (
+                <p className="font-body text-body-sm text-chart-forecast">
+                  {passwordSuccess}
+                </p>
+              )}
+
+              <div className="pt-xs">
+                <button
+                  type="submit"
+                  disabled={changingPassword}
+                  className="rounded bg-primary px-md py-sm font-label text-label-md text-on-primary hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
+                >
+                  {changingPassword ? "Updating password..." : "Update password"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {/* SECTION 4: DATA & STORAGE */}
+      {activeTab === "data" && (
+        <div className="grid gap-lg lg:grid-cols-3">
+          <section className="dl-surface rounded-md p-lg flex flex-col gap-md lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-sm">
+              <div>
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  Workspace datasets
+                </h2>
+                <p className="mt-xs font-body text-body-sm text-secondary-muted">
+                  Select which processed dataset powers analytics, or delete
+                  obsolete datasets.
+                </p>
+              </div>
+              <Link
+                href="/datasets/upload"
+                className="inline-flex items-center gap-xs rounded bg-primary px-md py-sm font-label text-label-md text-on-primary hover:bg-primary-hover"
+              >
+                <BrandIcon name="upload_file" className="h-[16px] w-[16px]" />
+                <span>Upload dataset</span>
+              </Link>
+            </div>
+
+            {processedDatasets.length > 0 && (
               <div>
                 <label
                   htmlFor="settings-dataset-select"
@@ -311,14 +1163,13 @@ export default function SettingsPage() {
                 >
                   Active processed dataset
                 </label>
-
                 <select
                   id="settings-dataset-select"
                   value={selectedDatasetId ?? ""}
                   onChange={(event) =>
                     setSelectedDatasetId(Number(event.target.value))
                   }
-                  className="w-full rounded bg-surface-deep border border-outline/25 px-md py-sm font-metric text-metric-sm text-on-surface transition-colors duration-state-change ease-state-change focus:border-chart-forecast focus:outline-none"
+                  className="w-full rounded bg-surface-deep border border-outline/25 px-md py-sm font-metric text-metric-sm text-on-surface focus:border-chart-forecast focus:outline-none"
                 >
                   {processedDatasets.map((dataset) => (
                     <option
@@ -331,74 +1182,125 @@ export default function SettingsPage() {
                   ))}
                 </select>
               </div>
-            ) : (
-              <p className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
-                No processed dataset is available yet for this business.
+            )}
+
+            {datasetActionError && (
+              <p role="alert" className="font-body text-body-sm text-error">
+                {datasetActionError}
+              </p>
+            )}
+            {datasetActionSuccess && (
+              <p className="font-body text-body-sm text-chart-forecast">
+                {datasetActionSuccess}
               </p>
             )}
 
-            <div className="flex flex-wrap gap-sm pt-xs">
-              <Link
-                href="/datasets"
-                className="rounded border border-outline/25 bg-surface-deep px-md py-sm font-label text-label-md text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-elevated"
-              >
-                Manage datasets
-              </Link>
+            {datasets.length === 0 ? (
+              <p className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
+                No datasets uploaded yet for this workspace.
+              </p>
+            ) : (
+              <ul className="divide-y divide-outline/15 text-body-sm">
+                {datasets.map((dataset) => (
+                  <li
+                    key={dataset.dataset_id}
+                    className="flex flex-wrap items-center justify-between gap-sm py-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-label text-label-md text-on-surface truncate">
+                        #{dataset.dataset_id} · {dataset.original_filename}
+                      </p>
+                      <p className="font-body text-body-sm text-secondary-muted">
+                        {getFileFormat(dataset.original_filename)} ·{" "}
+                        <span className="capitalize">{dataset.status}</span> ·{" "}
+                        {dataset.row_count !== null &&
+                        dataset.row_count !== undefined
+                          ? `${dataset.row_count} rows`
+                          : "Unprocessed"}{" "}
+                        · Uploaded {formatDateTime(dataset.uploaded_at)}
+                      </p>
+                    </div>
 
-              <Link
-                href="/datasets/upload"
-                className="inline-flex items-center gap-xs rounded bg-primary px-md py-sm font-label text-label-md text-on-primary hover:bg-primary-hover transition-colors duration-state-change ease-state-change"
-              >
-                <BrandIcon name="upload_file" className="h-[16px] w-[16px]" />
-                <span>Upload new dataset</span>
-              </Link>
+                    {isOwner && (
+                      <div className="flex items-center gap-xs">
+                        {confirmDeleteDatasetId === dataset.dataset_id ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={
+                                deletingDatasetId === dataset.dataset_id
+                              }
+                              onClick={() =>
+                                void handleDeleteDataset(dataset.dataset_id)
+                              }
+                              className="rounded border border-error/50 bg-error/15 px-sm py-xs font-label text-label-sm text-error hover:bg-error/25 cursor-pointer"
+                            >
+                              {deletingDatasetId === dataset.dataset_id
+                                ? "Deleting..."
+                                : "Confirm delete"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteDatasetId(null)}
+                              className="rounded px-sm py-xs font-label text-label-sm text-secondary-muted hover:text-on-surface cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDeleteDatasetId(dataset.dataset_id)
+                            }
+                            className="rounded border border-outline/25 px-sm py-xs font-label text-label-sm text-secondary-muted hover:border-error/45 hover:text-error cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
+            <div>
+              <h2 className="font-headline text-headline-md text-on-surface">
+                Upload limits
+              </h2>
+              <p className="mt-xs font-body text-body-sm text-secondary-muted">
+                Server-enforced limits for dataset ingestion.
+              </p>
             </div>
-          </div>
-        </section>
 
-        {/* Forecasting Methodology */}
-        <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
-          <div>
-            <h2 className="font-headline text-headline-md text-on-surface">
-              Forecasting configuration
-            </h2>
-
-            <p className="mt-xs font-body text-body-sm text-secondary-muted">
-              Deterministic pipeline parameters used across your workspace.
-            </p>
-          </div>
-
-          <dl className="divide-y divide-outline/15 text-body-sm">
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Aggregation cadence</dt>
-              <dd className="font-label text-label-md text-on-surface">
-                Weekly (Monday bucket)
-              </dd>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Forecasting model</dt>
-              <dd className="font-metric text-metric-sm text-chart-forecast">
-                moving_average_3_recursive
-              </dd>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Supported horizons</dt>
-              <dd className="font-metric text-metric-sm tabular-nums text-on-surface">
-                1 to 3 weeks ahead
-              </dd>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-              <dt className="text-secondary-muted">Evaluation method</dt>
-              <dd className="text-secondary-muted">
-                Rolling-origin backtest (MAE &amp; RMSE vs. naive)
-              </dd>
-            </div>
-          </dl>
-        </section>
-      </div>
+            <dl className="divide-y divide-outline/15 text-body-sm">
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Supported formats</dt>
+                <dd className="font-metric text-metric-sm text-chart-forecast">
+                  {(verifiedBusiness?.allowed_extensions ?? [".csv", ".xlsx"])
+                    .map((ext) => ext.replace(".", "").toUpperCase())
+                    .join(", ")}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Max file size</dt>
+                <dd className="font-metric text-metric-sm tabular-nums text-on-surface">
+                  {formatBytesLimit(verifiedBusiness?.max_upload_size_bytes)}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
+                <dt className="text-secondary-muted">Required columns</dt>
+                <dd className="text-secondary-muted">
+                  Date, Product/SKU, Quantity
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+      )}
     </AppShell>
   );
 }

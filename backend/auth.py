@@ -11,6 +11,8 @@ from backend.auth_schemas import (
     BusinessResponse,
     LoginRequest,
     LoginResponse,
+    ChangePasswordRequest,
+    ChangePasswordResponse,
 )
 
 from backend.database import get_db
@@ -162,4 +164,37 @@ def get_me(
     current_user: User = Depends(get_current_user),
 ):
     return current_user
+
+
+@router.post(
+    "/change-password",
+    response_model=ChangePasswordResponse,
+)
+def change_password(
+    data: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(data.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+        )
+
+    if data.new_password != data.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="New password and confirmation do not match.",
+        )
+
+    if data.new_password == data.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from your current password.",
+        )
+
+    current_user.password_hash = hash_password(data.new_password)
+    db.commit()
+
+    return ChangePasswordResponse(message="Password updated successfully.")
 

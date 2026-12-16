@@ -139,44 +139,6 @@ def get_business_product_forecasts(
         )
 
 
-@router.post(
-    "/products/{stock_code}/ai-insights",
-    response_model=ProductAiInsightsResponse,
-)
-def generate_business_product_ai_insights(
-    business_id: int,
-    dataset_id: int,
-    stock_code: str,
-    current_business: Business = Depends(get_current_business),
-    db: Session = Depends(get_db),
-):
-    sales = load_business_dataset(
-        db,
-        current_business.id,
-        dataset_id,
-    )
-
-    try:
-        return generate_product_ai_insights(
-            business_name=current_business.business_name,
-            stock_code=stock_code,
-            sales=sales,
-        )
-    except ValueError as error:
-        message = str(error)
-
-        if message == "Product not found.":
-            raise HTTPException(
-                status_code=404,
-                detail=message,
-            )
-
-        raise HTTPException(
-            status_code=422,
-            detail=message,
-        )
-
-
 @router.get(
     "/products/{stock_code}/evaluation",
     response_model=ProductForecastEvaluationResponse,

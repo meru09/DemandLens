@@ -56,10 +56,13 @@ def forecast_product_horizon(
     if product_sales.empty:
         raise ValueError("Product not found.")
 
+    dataset_end_date = pd.to_datetime(sales["InvoiceDate"]).max()
+
     return forecast_product_with_intelligence(
         product_sales=product_sales,
         stock_code=stock_code,
         horizon=horizon,
+        dataset_end_date=dataset_end_date,
     )
 
 
@@ -75,10 +78,13 @@ def evaluate_product_forecast(
     if product_sales.empty:
         raise ValueError("Product not found.")
 
+    dataset_end_date = pd.to_datetime(sales["InvoiceDate"]).max()
+
     result = evaluate_and_select_model(
         product_sales=product_sales,
         max_horizon=max_horizon,
         train_ratio=0.8,
+        dataset_end_date=dataset_end_date,
     )
 
     return {

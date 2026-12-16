@@ -1,5 +1,6 @@
 
 from pathlib import Path
+import shutil
 from uuid import uuid4
 
 from fastapi import (
@@ -16,8 +17,14 @@ from backend.auth import get_current_user
 from backend.database import get_db
 from backend.models import User, Business, BusinessMember, Dataset, DatasetProcessing
 from backend.business_schemas import (
+    BusinessCreateRequest,
+    BusinessDeleteResponse,
     BusinessMembershipResponse,
     BusinessDetailResponse,
+    BusinessUpdateRequest,
+    BusinessMemberAddRequest,
+    BusinessMemberDetailResponse,
+    BusinessMemberRemoveResponse,
     DatasetUploadResponse,
     DatasetPreviewResponse,
     DatasetMappingRequest,
@@ -119,16 +126,297 @@ def get_my_businesses(
 
 
 
+@router.post(
+    "",
+    response_model=BusinessMembershipResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_business_workspace(
+    data: BusinessCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    existing_memberships = (
+        db.query(BusinessMember)
+        .filter(BusinessMember.user_id == current_user.id)
+        .all()
+    )
+    if any(
+        m.business.business_name.casefold() == data.business_name.casefold()
+        for m in existing_memberships
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already have a workspace with this name.",
+        )
+
+    business = Business(business_name=data.business_name)
+    try:
+        db.add(business)
+        db.flush()
+        membership = BusinessMember(
+            user_id=current_user.id,
+            business_id=business.id,
+            role="owner",
+        )
+        db.add(membership)
+        db.commit()
+        db.refresh(business)
+    except Exception:
+        db.rollback()
+        raise
+
+    return BusinessMembershipResponse(
+        business_id=business.id,
+        business_name=business.business_name,
+        role="owner",
+    )
+
+
 @router.get(
     "/{business_id}",
     response_model=BusinessDetailResponse,
 )
 def get_business_details(
     business: Business = Depends(get_current_business),
+    db: Session = Depends(get_db),
 ):
+    member_count = (
+        db.query(BusinessMember)
+        .filter(BusinessMember.business_id == business.id)
+        .count()
+    )
+    dataset_count = (
+        db.query(Dataset)
+        .filter(Dataset.business_id == business.id)
+        .count()
+    )
     return BusinessDetailResponse(
         business_id=business.id,
         business_name=business.business_name,
+        created_at=business.created_at,
+        member_count=member_count,
+        dataset_count=dataset_count,
+        max_upload_size_bytes=MAX_FILE_SIZE,
+        allowed_extensions=sorted(ALLOWED_EXTENSIONS),
+    )
+
+
+@router.patch(
+    "/{business_id}",
+    response_model=BusinessMembershipResponse,
+)
+def rename_business_workspace(
+    data: BusinessUpdateRequest,
+    business: Business = Depends(require_business_owner),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    existing_memberships = (
+        db.query(BusinessMember)
+        .filter(BusinessMember.user_id == current_user.id)
+        .all()
+    )
+    if any(
+        m.business_id != business.id
+        and m.business.business_name.casefold() == data.business_name.casefold()
+        for m in existing_memberships
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already have a workspace with this name.",
+        )
+
+    business.business_name = data.business_name
+    db.commit()
+    db.refresh(business)
+
+    return BusinessMembershipResponse(
+        business_id=business.id,
+        business_name=business.business_name,
+        role="owner",
+    )
+
+
+@router.delete(
+    "/{business_id}",
+    response_model=BusinessDeleteResponse,
+)
+def delete_business_workspace(
+    business_id: int,
+    business: Business = Depends(require_business_owner),
+    db: Session = Depends(get_db),
+):
+    datasets = (
+        db.query(Dataset)
+        .filter(Dataset.business_id == business.id)
+        .all()
+    )
+    processing_records = (
+        db.query(DatasetProcessing)
+        .filter(DatasetProcessing.business_id == business.id)
+        .all()
+    )
+    memberships = (
+        db.query(BusinessMember)
+        .filter(BusinessMember.business_id == business.id)
+        .all()
+    )
+
+    file_paths_to_remove: list[Path] = []
+    for ds in datasets:
+        if ds.file_path:
+            file_paths_to_remove.append(Path(ds.file_path))
+    for rec in processing_records:
+        if rec.processed_file_path:
+            file_paths_to_remove.append(Path(rec.processed_file_path))
+
+    upload_dir = UPLOAD_DIR / f"business_{business.id}"
+    processed_dir = PROJECT_ROOT / "data" / "processed" / f"business_{business.id}"
+
+    try:
+        for rec in processing_records:
+            db.delete(rec)
+        for ds in datasets:
+            db.delete(ds)
+        for mem in memberships:
+            db.delete(mem)
+        db.delete(business)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    for file_path in file_paths_to_remove:
+        try:
+            if file_path.is_file():
+                file_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    for dir_path in (upload_dir, processed_dir):
+        try:
+            if dir_path.is_dir():
+                shutil.rmtree(dir_path, ignore_errors=True)
+        except OSError:
+            pass
+
+    return BusinessDeleteResponse(
+        business_id=business_id,
+        deleted=True,
+    )
+
+
+@router.get(
+    "/{business_id}/members",
+    response_model=list[BusinessMemberDetailResponse],
+)
+def list_business_members(
+    business: Business = Depends(require_business_owner),
+    db: Session = Depends(get_db),
+):
+    memberships = (
+        db.query(BusinessMember)
+        .filter(BusinessMember.business_id == business.id)
+        .all()
+    )
+    return [
+        BusinessMemberDetailResponse(
+            user_id=m.user.id,
+            email=m.user.email,
+            role=m.role,
+        )
+        for m in memberships
+    ]
+
+
+@router.post(
+    "/{business_id}/members",
+    response_model=BusinessMemberDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_business_member(
+    data: BusinessMemberAddRequest,
+    business: Business = Depends(require_business_owner),
+    db: Session = Depends(get_db),
+):
+    target_user = db.query(User).filter(User.email == data.email).first()
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No registered user found with that email.",
+        )
+
+    existing = (
+        db.query(BusinessMember)
+        .filter(
+            BusinessMember.business_id == business.id,
+            BusinessMember.user_id == target_user.id,
+        )
+        .first()
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="User is already a member of this business.",
+        )
+
+    membership = BusinessMember(
+        business_id=business.id,
+        user_id=target_user.id,
+        role=data.role,
+    )
+    db.add(membership)
+    db.commit()
+    return BusinessMemberDetailResponse(
+        user_id=target_user.id,
+        email=target_user.email,
+        role=membership.role,
+    )
+
+
+@router.delete(
+    "/{business_id}/members/{user_id}",
+    response_model=BusinessMemberRemoveResponse,
+)
+def remove_business_member(
+    user_id: int,
+    business: Business = Depends(require_business_owner),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Business owners cannot remove themselves.",
+        )
+
+    membership = (
+        db.query(BusinessMember)
+        .filter(
+            BusinessMember.business_id == business.id,
+            BusinessMember.user_id == user_id,
+        )
+        .first()
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Business member not found.",
+        )
+
+    if membership.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot remove a business owner.",
+        )
+
+    db.delete(membership)
+    db.commit()
+    return BusinessMemberRemoveResponse(
+        business_id=business.id,
+        user_id=user_id,
+        removed=True,
     )
 
 

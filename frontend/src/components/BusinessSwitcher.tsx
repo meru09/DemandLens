@@ -16,9 +16,14 @@ export default function BusinessSwitcher({
     selectedBusinessId,
     selectedBusiness,
     setSelectedBusinessId,
+    createBusiness,
   } = useWorkspace();
 
   const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -140,6 +145,84 @@ export default function BusinessSwitcher({
             })}
           </ul>
 
+          <div className="mt-xs border-t border-outline/15 pt-xs">
+            {!creating ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCreating(true);
+                  setCreateError("");
+                }}
+                className="w-full flex items-center gap-xs rounded px-sm py-sm font-label text-label-md text-chart-forecast hover:bg-surface-elevated transition-colors duration-state-change cursor-pointer"
+              >
+                <span>+ Create workspace</span>
+              </button>
+            ) : (
+              <form
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const trimmed = newName.trim();
+                  if (trimmed.length < 2) {
+                    setCreateError("Enter at least 2 characters.");
+                    return;
+                  }
+                  setSubmitting(true);
+                  setCreateError("");
+                  try {
+                    await createBusiness(trimmed);
+                    setNewName("");
+                    setCreating(false);
+                    setOpen(false);
+                    onSelectComplete?.();
+                  } catch (err) {
+                    setCreateError(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not create workspace."
+                    );
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                className="space-y-xs p-xs"
+              >
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="New workspace name"
+                  aria-label="New workspace name"
+                  disabled={submitting}
+                  className="w-full rounded bg-surface-elevated border border-outline/30 px-sm py-xs font-body text-body-sm text-on-surface placeholder:text-secondary-muted focus:border-chart-forecast focus:outline-none"
+                />
+                {createError && (
+                  <p role="alert" className="font-body text-body-sm text-error">
+                    {createError}
+                  </p>
+                )}
+                <div className="flex items-center justify-end gap-xs">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setCreating(false);
+                      setCreateError("");
+                    }}
+                    className="rounded px-sm py-xs font-label text-label-sm text-secondary-muted hover:text-on-surface cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="rounded bg-primary px-sm py-xs font-label text-label-sm text-on-primary hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
+                  >
+                    {submitting ? "Creating..." : "Create"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
     </div>

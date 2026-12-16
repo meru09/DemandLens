@@ -44,8 +44,11 @@ def prepare_weekly_series(product_sales: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def assess_data_sufficiency(sales: pd.DataFrame) -> dict[str, Any]:
-    """Evaluate historical data length, sparsity, and reliability warnings."""
+def assess_data_sufficiency(
+    sales: pd.DataFrame,
+    dataset_end_date: pd.Timestamp | None = None,
+) -> dict[str, Any]:
+    """Evaluate historical data length, sparsity, dormancy, and reliability warnings."""
     total_weeks = int(len(sales))
     non_zero_weeks = int((sales["UnitsSold"] > 0).sum())
     zero_share = (
@@ -76,10 +79,27 @@ def assess_data_sufficiency(sales: pd.DataFrame) -> dict[str, Any]:
             "which increases forecast uncertainty."
         )
 
+    trailing_inactive_weeks = 0
+    dormant = False
+    if dataset_end_date is not None and total_weeks > 0:
+        product_end = pd.to_datetime(sales["InvoiceDate"]).max()
+        dataset_end = pd.to_datetime(dataset_end_date)
+        if dataset_end > product_end:
+            trailing_inactive_weeks = max(0, int((dataset_end - product_end).days // 7))
+            if trailing_inactive_weeks >= 4:
+                dormant = True
+                warnings.append(
+                    f"Dormant product: no recorded sales in the last {trailing_inactive_weeks} weeks "
+                    f"of the dataset (last activity {product_end.strftime('%Y-%m-%d')}). "
+                    "Verify whether this SKU is discontinued or out of stock."
+                )
+
     return {
         "total_weeks": total_weeks,
         "non_zero_weeks": non_zero_weeks,
         "zero_share": round(zero_share, 4),
+        "dormant": dormant,
+        "trailing_inactive_weeks": trailing_inactive_weeks,
         "level": level,
         "warnings": warnings,
     }
@@ -322,13 +342,14 @@ def evaluate_and_select_model(
     product_sales: pd.DataFrame,
     max_horizon: int = 3,
     train_ratio: float = 0.8,
+    dataset_end_date: pd.Timestamp | None = None,
 ) -> dict[str, Any]:
     """
     Run rolling-origin backtesting across all eligible models,
     select the best model with a stability guard, and compute uncertainty.
     """
     sales = prepare_weekly_series(product_sales)
-    sufficiency = assess_data_sufficiency(sales)
+    sufficiency = assess_data_sufficiency(sales, dataset_end_date=dataset_end_date)
     n_weeks = len(sales)
     values = sales["UnitsSold"].astype(float).tolist()
 
@@ -705,6 +726,12 @@ def generate_business_insights(
             "Collect additional weekly sales history before relying on automated model selection."
         )
 
+    if sufficiency.get("dormant"):
+        monitoring_priority = "high"
+        actions.append(
+            "Confirm whether this dormant SKU is discontinued or out of stock before acting on projections."
+        )
+
     return {
         "demand_trend": demand_trend,
         "trend_change_pct": round(change_pct, 1),
@@ -720,12 +747,17 @@ def forecast_product_with_intelligence(
     product_sales: pd.DataFrame,
     stock_code: str,
     horizon: int = 3,
+    dataset_end_date: pd.Timestamp | None = None,
 ) -> dict[str, Any]:
     """Generate validated multi-step forecasts, prediction intervals, and insights."""
     if not 1 <= horizon <= 3:
         raise ValueError("Forecast horizon must be between 1 and 3 weeks.")
 
-    eval_bundle = evaluate_and_select_model(product_sales, max_horizon=3)
+    eval_bundle = evaluate_and_select_model(
+        product_sales,
+        max_horizon=3,
+        dataset_end_date=dataset_end_date,
+    )
     sales = eval_bundle["sales"]
     selected_model = eval_bundle["selected_model"]
     forecast_origin = sales["InvoiceDate"].max()

@@ -1,6 +1,7 @@
 
 from datetime import datetime
-from pydantic import BaseModel, model_validator
+from typing import Literal
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
 
@@ -10,9 +11,67 @@ class BusinessMembershipResponse(BaseModel):
     role: str
 
 
+class BusinessCreateRequest(BaseModel):
+    business_name: str = Field(min_length=2, max_length=150)
+
+    @field_validator("business_name")
+    @classmethod
+    def normalize_business_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Business name must be at least 2 characters.")
+        return cleaned
+
+
+class BusinessUpdateRequest(BaseModel):
+    business_name: str = Field(min_length=2, max_length=150)
+
+    @field_validator("business_name")
+    @classmethod
+    def normalize_business_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Business name must be at least 2 characters.")
+        return cleaned
+
+
 class BusinessDetailResponse(BaseModel):
     business_id: int
     business_name: str
+    created_at: datetime | None = None
+    member_count: int = 0
+    dataset_count: int = 0
+    max_upload_size_bytes: int = 50 * 1024 * 1024
+    allowed_extensions: list[str] = [".csv", ".xlsx"]
+
+
+class BusinessMemberDetailResponse(BaseModel):
+    user_id: int
+    email: EmailStr
+    role: str
+
+
+class BusinessMemberAddRequest(BaseModel):
+    email: EmailStr
+    role: Literal["member", "owner"] = "member"
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value):
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+
+class BusinessMemberRemoveResponse(BaseModel):
+    business_id: int
+    user_id: int
+    removed: bool = True
+
+
+class BusinessDeleteResponse(BaseModel):
+    business_id: int
+    deleted: bool = True
 
 
 class DatasetUploadResponse(BaseModel):

@@ -202,10 +202,9 @@ def test_user_can_access_own_business(client):
     )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "business_id": data["business"]["id"],
-        "business_name": "Meru Fashion Store",
-    }
+    body = response.json()
+    assert body["business_id"] == data["business"]["id"]
+    assert body["business_name"] == "Meru Fashion Store"
 
 
 def test_user_cannot_access_another_users_business(client):

@@ -144,7 +144,7 @@ def validate_dataset_mapping(
         )
 
     parsed_product_dates = pd.to_datetime(
-        product_values, errors="coerce"
+        product_values, errors="coerce", format="mixed"
     )
 
     product_date_ratio = parsed_product_dates.notna().mean()

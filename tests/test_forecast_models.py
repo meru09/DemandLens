@@ -128,3 +128,29 @@ def test_assess_data_sufficiency_levels():
     assert assess_data_sufficiency(_make_weekly_df([5.0] * 8))["level"] == "limited"
     assert assess_data_sufficiency(_make_weekly_df([5.0] * 18))["level"] == "moderate"
     assert assess_data_sufficiency(_make_weekly_df([5.0] * 30))["level"] == "strong"
+
+
+def test_dormant_vs_active_product_trailing_weeks_detection():
+    active_df = _make_weekly_df([12.0] * 10, start=date(2025, 1, 5))
+    dataset_end = pd.Timestamp("2025-03-09")
+    active_suff = assess_data_sufficiency(active_df, dataset_end_date=dataset_end)
+    assert active_suff["dormant"] is False
+    assert active_suff["trailing_inactive_weeks"] == 0
+
+    # Product stopped selling 8 weeks before dataset end
+    later_end = pd.Timestamp("2025-05-04")
+    dormant_result = forecast_product_with_intelligence(
+        active_df, "SKU_DORMANT", horizon=3, dataset_end_date=later_end
+    )
+    suff = dormant_result["data_sufficiency"]
+    assert suff["dormant"] is True
+    assert suff["trailing_inactive_weeks"] == 8
+    assert any("Dormant product" in w for w in suff["warnings"])
+    assert dormant_result["business_insights"]["monitoring_priority"] == "high"
+
+
+def test_intermittent_demand_flag():
+    intermittent_df = _make_weekly_df([0.0, 0.0, 12.0, 0.0, 0.0, 8.0, 0.0, 0.0])
+    suff = assess_data_sufficiency(intermittent_df)
+    assert suff["zero_share"] >= 0.4
+    assert any("Intermittent demand" in w for w in suff["warnings"])

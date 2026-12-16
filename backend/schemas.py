@@ -21,6 +21,8 @@ class DataSufficiencyInfo(BaseModel):
     total_weeks: int
     non_zero_weeks: int
     zero_share: float
+    dormant: bool = False
+    trailing_inactive_weeks: int = 0
     level: str
     warnings: list[str]
 
