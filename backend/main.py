@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from backend.dashboard_service import summarize_dashboard
 from backend.forecast_service import (
     evaluate_product_forecast,
@@ -18,7 +18,7 @@ from backend.schemas import (
     ProductSearchResponse,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from backend.auth import router as auth_router
+from backend.auth import get_current_user, router as auth_router
 from backend.business import router as business_router
 from backend.database import Base, engine
 from backend.business_products import router as business_products_router
@@ -51,8 +51,8 @@ app.add_middleware(
         "http://127.0.0.1:3000",
     ],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -96,7 +96,7 @@ def health_check():
 
 
 @app.get("/products")
-def get_products():
+def get_products(_current_user=Depends(get_current_user)):
     sales = load_sales_data()
 
     products = sorted(sales["StockCode"].unique())
@@ -114,7 +114,8 @@ def get_products():
 def search_products(
     q: str = Query(min_length=1, max_length=64),
     limit: int = Query(default=10, ge=1, le=100),
-    offset: int = Query(default=0, ge=0)
+    offset: int = Query(default=0, ge=0),
+    _current_user=Depends(get_current_user),
 ):
     query = q.strip()
     if not query:
@@ -141,7 +142,7 @@ def search_products(
     "/dashboard/summary",
     response_model=DashboardSummaryResponse
 )
-def get_dashboard_summary():
+def get_dashboard_summary(_current_user=Depends(get_current_user)):
     return summarize_dashboard(
         load_sales_data(),
         load_cleaned_sales_data()
@@ -149,7 +150,10 @@ def get_dashboard_summary():
 
 
 @app.get("/products/{stock_code}/history")
-def get_product_history(stock_code: str):
+def get_product_history(
+    stock_code: str,
+    _current_user=Depends(get_current_user),
+):
     sales = load_sales_data()
 
     product_sales = sales[
@@ -178,7 +182,10 @@ def get_product_history(stock_code: str):
     "/products/{stock_code}/forecast",
     response_model=ForecastResponse
 )
-def get_product_forecast(stock_code: str):
+def get_product_forecast(
+    stock_code: str,
+    _current_user=Depends(get_current_user),
+):
     sales = load_sales_data()
 
     try:
@@ -210,7 +217,8 @@ def get_product_forecast(stock_code: str):
 )
 def get_product_forecasts(
     stock_code: str,
-    horizon: int = Query(default=3, ge=1, le=3)
+    horizon: int = Query(default=3, ge=1, le=3),
+    _current_user=Depends(get_current_user),
 ):
     try:
         return forecast_product_horizon(
@@ -237,7 +245,10 @@ def get_product_forecasts(
     "/products/{stock_code}/evaluation",
     response_model=ProductForecastEvaluationResponse
 )
-def get_product_forecast_evaluation(stock_code: str):
+def get_product_forecast_evaluation(
+    stock_code: str,
+    _current_user=Depends(get_current_user),
+):
     try:
         return evaluate_product_forecast(
             load_sales_data(),

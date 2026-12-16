@@ -7,7 +7,10 @@ import AppShell from "@/components/AppShell";
 import { BrandIcon } from "@/components/BrandMark";
 import { fetchAuthenticatedJson } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspace-context";
-import type { DatasetUploadResponse } from "@/types/api";
+import type {
+  DatasetDeleteResponse,
+  DatasetUploadResponse,
+} from "@/types/api";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
@@ -47,6 +50,8 @@ export default function DatasetsPage() {
   >("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   async function handleRefresh() {
     setRefreshing(true);
@@ -60,6 +65,37 @@ export default function DatasetsPage() {
   function handleActivateAndOpen(datasetId: number, destination: string) {
     setSelectedDatasetId(datasetId);
     router.push(destination);
+  }
+
+  async function handleDeleteDataset(datasetId: number) {
+    if (!token || selectedBusinessId === null) return;
+
+    setDeleteError("");
+    setDeletingId(datasetId);
+
+    try {
+      await fetchAuthenticatedJson<DatasetDeleteResponse>(
+        `/businesses/${selectedBusinessId}/datasets/${datasetId}`,
+        token,
+        {
+          method: "DELETE",
+        }
+      );
+
+      if (datasetId === selectedDatasetId) {
+        setSelectedDatasetId(null);
+      }
+      setConfirmDeleteId(null);
+      await refreshDatasets();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : "Could not delete this dataset. Please try again."
+      );
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   async function uploadFile(selectedFile: File | null) {
@@ -299,6 +335,22 @@ export default function DatasetsPage() {
           )}
         </div>
 
+        {deleteError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-md rounded-md border border-error/40 bg-error/10 px-md py-sm font-body text-body-sm text-error"
+          >
+            <span>{deleteError}</span>
+            <button
+              type="button"
+              onClick={() => setDeleteError("")}
+              className="font-label text-label-sm text-error hover:underline cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {datasetsLoading ? (
           <div className="space-y-sm">
             {Array.from({ length: 3 }, (_, index) => (
@@ -471,50 +523,88 @@ export default function DatasetsPage() {
                       </td>
                       <td className="py-md px-md text-right">
                         <div className="inline-flex items-center gap-sm flex-wrap justify-end">
-                          {isProcessed ? (
-                            <>
-                              {!isSelected && (
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedDatasetId(dataset.dataset_id)}
-                                  className="font-label text-label-md text-on-surface hover:text-chart-forecast cursor-pointer whitespace-nowrap"
-                                >
-                                  Set active
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleActivateAndOpen(dataset.dataset_id, "/products")
-                                }
-                                className="font-label text-label-md text-chart-forecast hover:underline cursor-pointer whitespace-nowrap"
-                              >
-                                Products
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleActivateAndOpen(dataset.dataset_id, "/forecasts")
-                                }
-                                className="font-label text-label-md text-secondary-muted hover:text-on-surface cursor-pointer whitespace-nowrap"
-                              >
-                                Forecasts
-                              </button>
-                              <Link
-                                href={mappingHref}
-                                className="font-label text-label-md text-secondary-muted hover:text-on-surface whitespace-nowrap"
-                              >
-                                Mapping
-                              </Link>
-                            </>
-                          ) : (
+                          {isProcessed && !isSelected && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDatasetId(dataset.dataset_id)}
+                              className="font-label text-label-md text-on-surface hover:text-chart-forecast cursor-pointer whitespace-nowrap"
+                            >
+                              Set active
+                            </button>
+                          )}
+
+                          <div
+                            role="group"
+                            aria-label={`Actions for ${dataset.original_filename}`}
+                            className="inline-flex items-center rounded bg-surface-deep border border-outline/20 p-xs gap-xs"
+                          >
+                            <button
+                              type="button"
+                              disabled={!isProcessed}
+                              onClick={() =>
+                                handleActivateAndOpen(dataset.dataset_id, "/products")
+                              }
+                              className="px-sm py-xs rounded font-label text-label-md text-chart-forecast hover:bg-surface-elevated disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-state-change ease-state-change cursor-pointer whitespace-nowrap"
+                            >
+                              Products
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!isProcessed}
+                              onClick={() =>
+                                handleActivateAndOpen(dataset.dataset_id, "/forecasts")
+                              }
+                              className="px-sm py-xs rounded font-label text-label-md text-secondary-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-state-change ease-state-change cursor-pointer whitespace-nowrap"
+                            >
+                              Forecasts
+                            </button>
                             <Link
                               href={mappingHref}
-                              className="inline-flex items-center px-sm py-xs rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md transition-colors duration-state-change ease-state-change whitespace-nowrap"
+                              className={`px-sm py-xs rounded font-label text-label-md transition-colors duration-state-change ease-state-change whitespace-nowrap ${
+                                !hasMappedColumns || !isProcessed
+                                  ? "text-warning hover:bg-warning/10"
+                                  : "text-secondary-muted hover:text-on-surface hover:bg-surface-elevated"
+                              }`}
                             >
-                              {isFailed ? "Fix & retry" : "Map columns"}
+                              Mapping
                             </Link>
-                          )}
+                            {confirmDeleteId === dataset.dataset_id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={deletingId === dataset.dataset_id}
+                                  onClick={() =>
+                                    void handleDeleteDataset(dataset.dataset_id)
+                                  }
+                                  className="px-sm py-xs rounded font-label text-label-md text-red-400 hover:text-red-600 bg-red-950/40 hover:bg-red-950/70 disabled:opacity-50 transition-colors duration-state-change ease-state-change cursor-pointer whitespace-nowrap"
+                                >
+                                  {deletingId === dataset.dataset_id
+                                    ? "Deleting..."
+                                    : "Confirm"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingId === dataset.dataset_id}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-sm py-xs rounded font-label text-label-md text-secondary-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-50 transition-colors duration-state-change ease-state-change cursor-pointer whitespace-nowrap"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={deletingId !== null}
+                                onClick={() => {
+                                  setDeleteError("");
+                                  setConfirmDeleteId(dataset.dataset_id);
+                                }}
+                                className="px-sm py-xs rounded font-label text-label-md text-red-400 hover:text-red-600 hover:bg-red-950/40 disabled:opacity-50 transition-colors duration-state-change ease-state-change cursor-pointer whitespace-nowrap"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </td>
                     </tr>

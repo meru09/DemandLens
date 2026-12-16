@@ -3,6 +3,7 @@ import type {
   BusinessProductsResponse,
   BusinessSalesHistoryResponse,
   ForecastHorizonResponse,
+  ProductAiInsightsResponse,
   ProductForecastEvaluationResponse,
   ProductHistoryResponse,
 } from "@/types/api";
@@ -72,5 +73,20 @@ export async function fetchBusinessProductEvaluation(
     `/businesses/${businessId}/datasets/${datasetId}/products/${encodedSku}/evaluation`,
     token,
     { signal }
+  );
+}
+
+export async function fetchBusinessProductAiInsights(
+  businessId: number,
+  datasetId: number,
+  stockCode: string,
+  token: string,
+  signal?: AbortSignal
+): Promise<ProductAiInsightsResponse> {
+  const encodedSku = encodeURIComponent(stockCode);
+  return fetchAuthenticatedJson<ProductAiInsightsResponse>(
+    `/businesses/${businessId}/datasets/${datasetId}/products/${encodedSku}/ai-insights`,
+    token,
+    { method: "POST", signal }
   );
 }

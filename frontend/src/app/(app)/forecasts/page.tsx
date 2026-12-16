@@ -414,10 +414,17 @@ function ForecastsWorkbenchContent() {
                 {/* Predicted Weekly Units */}
                 <article className="lg:col-span-5 dl-surface rounded-md p-lg flex flex-col justify-between gap-md">
                   <div className="flex flex-col gap-md">
-                    <div className="flex items-center justify-between gap-sm">
-                      <h3 className="font-title text-title-lg text-on-surface-elevated">
-                        Predicted Weekly Units
-                      </h3>
+                    <div className="flex items-center justify-between gap-sm flex-wrap">
+                      <div>
+                        <h3 className="font-title text-title-lg text-on-surface-elevated">
+                          Predicted Weekly Units
+                        </h3>
+                        {currentData.forecast?.model_label && (
+                          <span className="mt-xs inline-flex items-center rounded bg-primary-tint/30 border border-chart-forecast/30 px-sm py-0.5 font-label text-label-sm text-chart-forecast">
+                            {currentData.forecast.model_label}
+                          </span>
+                        )}
+                      </div>
                       {currentData.forecast && (
                         <span className="font-metric text-metric-sm text-secondary-muted">
                           Origin {formatShortDate(currentData.forecast.forecast_origin)}
@@ -459,6 +466,21 @@ function ForecastsWorkbenchContent() {
                                   })}{" "}
                                   units
                                 </span>
+                                {point.lower_bound !== null &&
+                                  point.lower_bound !== undefined &&
+                                  point.upper_bound !== null &&
+                                  point.upper_bound !== undefined && (
+                                    <span className="font-metric text-[11px] text-secondary-muted block tabular-nums">
+                                      80% range:{" "}
+                                      {point.lower_bound.toLocaleString("en-US", {
+                                        maximumFractionDigits: 1,
+                                      })}{" "}
+                                      –{" "}
+                                      {point.upper_bound.toLocaleString("en-US", {
+                                        maximumFractionDigits: 1,
+                                      })}
+                                    </span>
+                                  )}
                                 {vsAvgPct !== null && (
                                   <span
                                     className={`font-metric text-metric-sm tabular-nums ${
@@ -520,7 +542,10 @@ function ForecastsWorkbenchContent() {
                   </div>
 
                   {selectedHorizonMetric &&
-                  selectedHorizonMetric.moving_average_mae !== null ? (
+                  (selectedHorizonMetric.selected_model_mae !== null &&
+                  selectedHorizonMetric.selected_model_mae !== undefined
+                    ? true
+                    : selectedHorizonMetric.moving_average_mae !== null) ? (
                     <div className="flex flex-col divide-y divide-outline/20 rounded bg-surface-deep/70">
                       <div className="p-md">
                         <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted block">
@@ -528,7 +553,10 @@ function ForecastsWorkbenchContent() {
                         </span>
                         <div className="flex items-baseline justify-between mt-xs gap-sm">
                           <span className="font-metric text-metric-lg text-chart-forecast tabular-nums">
-                            {formatMetric(selectedHorizonMetric.moving_average_mae)}
+                            {formatMetric(
+                              selectedHorizonMetric.selected_model_mae ??
+                                selectedHorizonMetric.moving_average_mae
+                            )}
                           </span>
                           <span className="font-metric text-metric-sm text-secondary-muted tabular-nums">
                             Naive: {formatMetric(selectedHorizonMetric.naive_mae)}
@@ -541,13 +569,42 @@ function ForecastsWorkbenchContent() {
                         </span>
                         <div className="flex items-baseline justify-between mt-xs gap-sm">
                           <span className="font-metric text-metric-lg text-chart-forecast tabular-nums">
-                            {formatMetric(selectedHorizonMetric.moving_average_rmse)}
+                            {formatMetric(
+                              selectedHorizonMetric.selected_model_rmse ??
+                                selectedHorizonMetric.moving_average_rmse
+                            )}
                           </span>
                           <span className="font-metric text-metric-sm text-secondary-muted tabular-nums">
                             Naive: {formatMetric(selectedHorizonMetric.naive_rmse)}
                           </span>
                         </div>
                       </div>
+                      {(selectedHorizonMetric.selected_model_wape !== null &&
+                        selectedHorizonMetric.selected_model_wape !== undefined) ||
+                      (selectedHorizonMetric.selected_model_mase !== null &&
+                        selectedHorizonMetric.selected_model_mase !== undefined) ? (
+                        <div className="p-md grid grid-cols-2 gap-sm">
+                          <div>
+                            <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted block">
+                              WAPE
+                            </span>
+                            <span className="font-metric text-metric-md text-on-surface tabular-nums">
+                              {selectedHorizonMetric.selected_model_wape !== null &&
+                              selectedHorizonMetric.selected_model_wape !== undefined
+                                ? `${(selectedHorizonMetric.selected_model_wape * 100).toFixed(1)}%`
+                                : "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted block">
+                              MASE
+                            </span>
+                            <span className="font-metric text-metric-md text-on-surface tabular-nums">
+                              {formatMetric(selectedHorizonMetric.selected_model_mase)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                   ) : (
                     <div className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
@@ -557,18 +614,63 @@ function ForecastsWorkbenchContent() {
                   )}
                 </article>
 
-                {/* Methodology Explanation */}
+                {/* Reliability & Business Guidance */}
                 <article className="lg:col-span-4 bg-surface-deep border border-outline/20 rounded-md p-lg flex flex-col justify-between gap-md">
                   <div className="flex flex-col gap-md">
-                    <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
-                      Methodology
-                    </span>
+                    <div className="flex items-center justify-between gap-sm">
+                      <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                        Reliability &amp; Selection
+                      </span>
+                      {currentData.forecast?.reliability && (
+                        <span
+                          className={`px-sm py-0.5 rounded font-label text-label-sm capitalize ${
+                            currentData.forecast.reliability.level === "high"
+                              ? "bg-chart-forecast/20 text-chart-forecast"
+                              : currentData.forecast.reliability.level === "moderate"
+                                ? "bg-primary-tint/30 text-on-surface"
+                                : "bg-warning/15 text-warning"
+                          }`}
+                        >
+                          {currentData.forecast.reliability.level} reliability
+                        </span>
+                      )}
+                    </div>
                     <h3 className="font-title text-title-lg text-on-surface">
-                      How this forecast is built
+                      {currentData.forecast?.model_label ?? "How this forecast is built"}
                     </h3>
-                    <p className="font-body text-body-md text-secondary-muted text-pretty">
-                      Weekly unit totals are aggregated from verified order dates and projected recursively using a 3-week moving average. Predictions are benchmarked against a naive last-week persistence baseline so error reductions remain transparent.
+                    <p className="font-body text-body-sm text-secondary-muted text-pretty">
+                      {currentData.forecast?.selection_reason ??
+                        "Weekly unit totals are aggregated from verified order dates and benchmarked against a naive baseline."}
                     </p>
+                    {currentData.forecast?.reliability && (
+                      <p className="font-body text-body-sm text-on-surface/90 text-pretty">
+                        {currentData.forecast.reliability.summary}
+                      </p>
+                    )}
+                    {currentData.forecast?.data_sufficiency && (
+                      <div className="rounded bg-surface-elevated/60 border border-outline/15 p-sm flex flex-col gap-xs">
+                        <div className="flex items-center justify-between text-[12px]">
+                          <span className="font-label text-secondary-muted">
+                            Data sufficiency
+                          </span>
+                          <span className="font-metric text-on-surface capitalize">
+                            {currentData.forecast.data_sufficiency.level} (
+                            {currentData.forecast.data_sufficiency.total_weeks} wks,{" "}
+                            {currentData.forecast.data_sufficiency.non_zero_weeks} active)
+                          </span>
+                        </div>
+                        {currentData.forecast.data_sufficiency.warnings.map(
+                          (warning, index) => (
+                            <p
+                              key={index}
+                              className="font-body text-[12px] text-warning"
+                            >
+                              {warning}
+                            </p>
+                          )
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {currentData.forecast && (
@@ -587,6 +689,150 @@ function ForecastsWorkbenchContent() {
                   )}
                 </article>
               </section>
+
+              {/* Business Intelligence & Model Comparison */}
+              {(currentData.forecast?.business_insights ||
+                currentData.evaluation?.model_comparisons) && (
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-lg">
+                  {currentData.forecast?.business_insights && (
+                    <article className="lg:col-span-5 dl-surface rounded-md p-lg flex flex-col gap-md">
+                      <div className="flex items-center justify-between gap-sm">
+                        <div>
+                          <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted block">
+                            Business Decision Guidance
+                          </span>
+                          <h3 className="font-title text-title-lg text-on-surface-elevated">
+                            Demand Outlook
+                          </h3>
+                        </div>
+                        <span
+                          className={`px-sm py-0.5 rounded font-label text-label-sm capitalize ${
+                            currentData.forecast.business_insights.demand_trend ===
+                            "increasing"
+                              ? "bg-chart-forecast/20 text-chart-forecast"
+                              : currentData.forecast.business_insights.demand_trend ===
+                                  "decreasing"
+                                ? "bg-warning/15 text-warning"
+                                : "bg-surface-deep text-secondary-muted"
+                          }`}
+                        >
+                          {currentData.forecast.business_insights.demand_trend}
+                        </span>
+                      </div>
+
+                      <p className="font-body text-body-sm text-on-surface">
+                        {currentData.forecast.business_insights.trend_summary}
+                      </p>
+
+                      <div
+                        className={`rounded border p-sm font-body text-body-sm ${
+                          currentData.forecast.business_insights.unusual_movement
+                            ? "border-warning/40 bg-warning/10 text-warning"
+                            : "border-outline/15 bg-surface-deep/60 text-secondary-muted"
+                        }`}
+                      >
+                        {currentData.forecast.business_insights.unusual_movement_detail}
+                      </div>
+
+                      <div className="flex flex-col gap-xs">
+                        <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                          Monitoring priority:{" "}
+                          <span className="text-on-surface">
+                            {currentData.forecast.business_insights.monitoring_priority}
+                          </span>
+                        </span>
+                        <ul className="list-disc pl-5 space-y-1 font-body text-body-sm text-secondary-muted">
+                          {currentData.forecast.business_insights.recommended_actions.map(
+                            (item, idx) => (
+                              <li key={idx}>{item}</li>
+                            )
+                          )}
+                        </ul>
+                      </div>
+                    </article>
+                  )}
+
+                  {currentData.evaluation?.model_comparisons && (
+                    <article className="lg:col-span-7 dl-surface rounded-md p-lg flex flex-col gap-md">
+                      <div>
+                        <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted block">
+                          Rolling-Origin Benchmark (W+1 to W+3)
+                        </span>
+                        <h3 className="font-title text-title-lg text-on-surface-elevated">
+                          Model Comparison
+                        </h3>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-outline/20 text-secondary-muted uppercase">
+                              <th className="py-xs pr-md font-eyebrow text-eyebrow">
+                                Model
+                              </th>
+                              <th className="py-xs px-sm font-eyebrow text-eyebrow text-right">
+                                MAE
+                              </th>
+                              <th className="py-xs px-sm font-eyebrow text-eyebrow text-right">
+                                RMSE
+                              </th>
+                              <th className="py-xs px-sm font-eyebrow text-eyebrow text-right">
+                                WAPE
+                              </th>
+                              <th className="py-xs pl-sm font-eyebrow text-eyebrow text-right">
+                                MASE
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-outline/15">
+                            {currentData.evaluation.model_comparisons.map((entry) => (
+                              <tr
+                                key={entry.model}
+                                className={
+                                  entry.is_selected ? "bg-primary-tint/15" : ""
+                                }
+                              >
+                                <td className="py-sm pr-md">
+                                  <div className="flex items-center gap-xs flex-wrap">
+                                    <span className="font-label text-label-md text-on-surface">
+                                      {entry.label}
+                                    </span>
+                                    {entry.is_selected && (
+                                      <span className="font-eyebrow text-[10px] uppercase text-chart-forecast">
+                                        · Selected
+                                      </span>
+                                    )}
+                                  </div>
+                                  {!entry.eligible && entry.reason && (
+                                    <span className="font-body text-[11px] text-secondary-muted block">
+                                      {entry.reason}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-sm px-sm font-metric text-metric-sm text-right tabular-nums text-on-surface">
+                                  {formatMetric(entry.overall_mae)}
+                                </td>
+                                <td className="py-sm px-sm font-metric text-metric-sm text-right tabular-nums text-secondary-muted">
+                                  {formatMetric(entry.overall_rmse)}
+                                </td>
+                                <td className="py-sm px-sm font-metric text-metric-sm text-right tabular-nums text-secondary-muted">
+                                  {entry.overall_wape !== null &&
+                                  entry.overall_wape !== undefined
+                                    ? `${(entry.overall_wape * 100).toFixed(1)}%`
+                                    : "—"}
+                                </td>
+                                <td className="py-sm pl-sm font-metric text-metric-sm text-right tabular-nums text-secondary-muted">
+                                  {formatMetric(entry.overall_mase)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </article>
+                  )}
+                </section>
+              )}
             </>
           )}
         </div>

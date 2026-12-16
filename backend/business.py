@@ -24,6 +24,7 @@ from backend.business_schemas import (
     DatasetMappingResponse,
     DatasetProcessingResponse,
     DatasetListItemResponse,
+    DatasetDeleteResponse,
 )
 
 from backend.dataset_validation import ( DatasetValidationError, inspect_dataset,)
@@ -58,6 +59,35 @@ def get_current_business(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Business not found.",
+        )
+
+    return membership.business
+
+
+def require_business_owner(
+    business_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Business:
+    membership = (
+        db.query(BusinessMember)
+        .filter(
+            BusinessMember.business_id == business_id,
+            BusinessMember.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Business not found.",
+        )
+
+    if membership.role != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only business owners can perform this action.",
         )
 
     return membership.business
@@ -479,12 +509,95 @@ def list_business_datasets(
         .all()
     )
 
+    dataset_ids = [dataset.id for dataset in datasets]
+    retained_by_dataset: dict[int, int] = {}
+    if dataset_ids:
+        processings = (
+            db.query(DatasetProcessing.dataset_id, DatasetProcessing.retained_rows)
+            .filter(
+                DatasetProcessing.business_id == current_business.id,
+                DatasetProcessing.dataset_id.in_(dataset_ids),
+            )
+            .all()
+        )
+        retained_by_dataset = {
+            dataset_id: retained_rows
+            for dataset_id, retained_rows in processings
+        }
+
     return [
         DatasetListItemResponse(
             dataset_id=dataset.id,
             original_filename=dataset.original_filename,
             status=dataset.status,
+            row_count=retained_by_dataset.get(dataset.id, dataset.row_count),
+            date_column=dataset.date_column,
+            product_column=dataset.product_column,
+            quantity_column=dataset.quantity_column,
+            error_message=None,
             uploaded_at=dataset.uploaded_at,
         )
         for dataset in datasets
     ]
+
+
+@router.delete(
+    "/{business_id}/datasets/{dataset_id}",
+    response_model=DatasetDeleteResponse,
+)
+def delete_business_dataset(
+    business_id: int,
+    dataset_id: int,
+    current_business: Business = Depends(require_business_owner),
+    db: Session = Depends(get_db),
+):
+    dataset = (
+        db.query(Dataset)
+        .filter(
+            Dataset.id == dataset_id,
+            Dataset.business_id == current_business.id,
+        )
+        .first()
+    )
+
+    if dataset is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Dataset not found.",
+        )
+
+    processing_records = (
+        db.query(DatasetProcessing)
+        .filter(
+            DatasetProcessing.dataset_id == dataset.id,
+            DatasetProcessing.business_id == current_business.id,
+        )
+        .all()
+    )
+
+    file_paths_to_remove = [Path(dataset.file_path)]
+    for record in processing_records:
+        if record.processed_file_path:
+            file_paths_to_remove.append(Path(record.processed_file_path))
+
+    try:
+        for record in processing_records:
+            db.delete(record)
+        db.delete(dataset)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    for file_path in file_paths_to_remove:
+        try:
+            if file_path.is_file():
+                file_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    return DatasetDeleteResponse(
+        dataset_id=dataset_id,
+        business_id=current_business.id,
+        deleted=True,
+    )

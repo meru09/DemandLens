@@ -2,9 +2,11 @@
 import pandas as pd
 
 from ml.forecast_baseline import (
-    evaluate_forecast_horizons,
     moving_average_forecast,
-    moving_average_forecast_horizon,
+)
+from ml.forecast_models import (
+    evaluate_and_select_model,
+    forecast_product_with_intelligence,
 )
 
 
@@ -54,34 +56,11 @@ def forecast_product_horizon(
     if product_sales.empty:
         raise ValueError("Product not found.")
 
-    product_sales["InvoiceDate"] = pd.to_datetime(
-        product_sales["InvoiceDate"]
-    )
-    product_sales = product_sales.sort_values("InvoiceDate")
-    forecast_origin = product_sales["InvoiceDate"].max()
-    predictions = moving_average_forecast_horizon(
-        product_sales,
+    return forecast_product_with_intelligence(
+        product_sales=product_sales,
+        stock_code=stock_code,
         horizon=horizon,
-        window=3
     )
-
-    forecasts = [
-        {
-            "forecast_date": (
-                forecast_origin + pd.Timedelta(weeks=step)
-            ).strftime("%Y-%m-%d"),
-            "predicted_units": prediction
-        }
-        for step, prediction in enumerate(predictions, start=1)
-    ]
-
-    return {
-        "stock_code": stock_code,
-        "forecast_origin": forecast_origin.strftime("%Y-%m-%d"),
-        "model": "moving_average_3_recursive",
-        "horizon_weeks": horizon,
-        "forecasts": forecasts
-    }
 
 
 def evaluate_product_forecast(
@@ -96,14 +75,21 @@ def evaluate_product_forecast(
     if product_sales.empty:
         raise ValueError("Product not found.")
 
+    result = evaluate_and_select_model(
+        product_sales=product_sales,
+        max_horizon=max_horizon,
+        train_ratio=0.8,
+    )
+
     return {
         "stock_code": stock_code,
         "evaluation_method": "rolling_origin_last_20_percent",
-        "metrics": evaluate_forecast_horizons(
-            product_sales,
-            max_horizon=max_horizon,
-            train_ratio=0.8,
-            window=3
-        )
+        "selected_model": result["selected_model"],
+        "selected_model_label": result["selected_model_label"],
+        "selection_reason": result["selection_reason"],
+        "data_sufficiency": result["data_sufficiency"],
+        "reliability": result["reliability"],
+        "metrics": result["horizon_metrics"],
+        "model_comparisons": result["model_comparisons"],
     }
 

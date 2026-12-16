@@ -80,4 +80,15 @@ class DatasetListItemResponse(BaseModel):
     dataset_id: int
     original_filename: str
     status: str
+    row_count: int | None = None
+    date_column: str | None = None
+    product_column: str | None = None
+    quantity_column: str | None = None
+    error_message: str | None = None
     uploaded_at: datetime
+
+
+class DatasetDeleteResponse(BaseModel):
+    dataset_id: int
+    business_id: int
+    deleted: bool = True

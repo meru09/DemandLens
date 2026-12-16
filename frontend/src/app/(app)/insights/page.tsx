@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { BrandIcon } from "@/components/BrandMark";
 import {
+  fetchBusinessProductAiInsights,
   fetchBusinessProductEvaluation,
   fetchBusinessProductForecast,
   fetchBusinessProductHistory,
@@ -14,6 +15,7 @@ import {
 import { useWorkspace } from "@/lib/workspace-context";
 import type {
   ForecastHorizonResponse,
+  ProductAiInsightsResponse,
   ProductForecastEvaluationResponse,
   ProductHistoryResponse,
 } from "@/types/api";
@@ -65,6 +67,13 @@ function InsightsWorkspaceContent() {
     historyError: string;
     forecastError: string;
     evaluationError: string;
+  } | null>(null);
+
+  const [aiInsightsState, setAiInsightsState] = useState<{
+    key: string;
+    data: ProductAiInsightsResponse | null;
+    error: string;
+    loading: boolean;
   } | null>(null);
 
 
@@ -225,6 +234,53 @@ function InsightsWorkspaceContent() {
   const currentAnalysis =
     skuKey && analysisState?.key === skuKey ? analysisState : null;
   const analysisLoading = Boolean(skuKey) && analysisState?.key !== skuKey;
+
+  const currentAiInsights =
+    skuKey && aiInsightsState?.key === skuKey ? aiInsightsState : null;
+
+  async function handleGenerateAiInsights() {
+    if (
+      !token ||
+      selectedBusinessId === null ||
+      selectedDatasetId === null ||
+      !activeSku ||
+      !skuKey
+    ) {
+      return;
+    }
+
+    setAiInsightsState({
+      key: skuKey,
+      data: currentAiInsights?.data ?? null,
+      error: "",
+      loading: true,
+    });
+
+    try {
+      const res = await fetchBusinessProductAiInsights(
+        selectedBusinessId,
+        selectedDatasetId,
+        activeSku,
+        token
+      );
+      setAiInsightsState({
+        key: skuKey,
+        data: res,
+        error: "",
+        loading: false,
+      });
+    } catch (err) {
+      setAiInsightsState({
+        key: skuKey,
+        data: null,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Could not generate AI insights.",
+        loading: false,
+      });
+    }
+  }
 
 
   const diagnostics = useMemo(() => {
@@ -454,7 +510,101 @@ function InsightsWorkspaceContent() {
 
           {!analysisLoading && currentAnalysis?.history && diagnostics && (
             <>
+              {/* Section 1: Grounded Gemini AI Insights */}
+              <section className="bg-surface-deep border border-outline/20 rounded-md p-lg flex flex-col gap-md">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-md">
+                  <div className="flex flex-col gap-xs">
+                    <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                      Gemini Demand Intelligence
+                    </span>
+                    <h2 className="font-headline text-headline-md text-on-surface">
+                      AI-Grounded SKU Narrative
+                    </h2>
+                    <p className="font-body text-body-sm text-secondary-muted">
+                      Synthesizes verified historical sales, W+1 to W+3 forecasts, and rolling-origin error metrics for {activeSku}.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={currentAiInsights?.loading}
+                    onClick={() => void handleGenerateAiInsights()}
+                    className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-50 transition-colors duration-state-change ease-state-change cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <BrandIcon name="insights" className="h-[16px] w-[16px]" />
+                    <span>
+                      {currentAiInsights?.loading
+                        ? "Generating..."
+                        : currentAiInsights?.data
+                          ? "Refresh AI insights"
+                          : "Generate AI insights"}
+                    </span>
+                  </button>
+                </div>
 
+                {currentAiInsights?.error && (
+                  <div
+                    role="alert"
+                    className="rounded border border-error/40 bg-error/10 p-md font-body text-body-sm text-error"
+                  >
+                    {currentAiInsights.error}
+                  </div>
+                )}
+
+                {currentAiInsights?.data && (
+                  <div className="flex flex-col gap-md">
+                    {currentAiInsights.data.fallback_used && (
+                      <div
+                        role="status"
+                        className="rounded border border-warning/40 bg-warning/10 px-md py-sm font-body text-body-sm text-warning"
+                      >
+                        {currentAiInsights.data.message}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-md">
+                      <article className="dl-surface rounded-md p-md flex flex-col gap-xs">
+                        <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                          Historical Performance &amp; Trends
+                        </span>
+                        <p className="font-body text-body-sm text-on-surface">
+                          {currentAiInsights.data.insights.historical_summary}
+                        </p>
+                      </article>
+
+                      <article className="dl-surface rounded-md p-md flex flex-col gap-xs">
+                        <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                          Forecast &amp; Accuracy Explanation
+                        </span>
+                        <p className="font-body text-body-sm text-on-surface">
+                          {currentAiInsights.data.insights.forecast_explanation}
+                        </p>
+                      </article>
+
+                      <article className="dl-surface rounded-md p-md flex flex-col gap-xs">
+                        <span className="font-eyebrow text-eyebrow uppercase text-warning">
+                          Anomalies, Volatility &amp; Caveats
+                        </span>
+                        <p className="font-body text-body-sm text-on-surface">
+                          {currentAiInsights.data.insights.anomalies_and_risks}
+                        </p>
+                      </article>
+
+                      <article className="dl-surface rounded-md p-md flex flex-col gap-xs">
+                        <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                          Actionable Recommendations
+                        </span>
+                        <ul className="list-disc pl-5 space-y-1 font-body text-body-sm text-on-surface">
+                          {currentAiInsights.data.insights.recommendations.map(
+                            (rec, idx) => (
+                              <li key={idx}>{rec}</li>
+                            )
+                          )}
+                        </ul>
+                      </article>
+                    </div>
+                  </div>
+                )}
+              </section>
 
               {/* Section 2: Observed Facts (Historical Ledger) */}
               <section className="flex flex-col gap-md">

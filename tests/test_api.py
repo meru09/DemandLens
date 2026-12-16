@@ -1,10 +1,30 @@
+import pytest
 from fastapi.testclient import TestClient
+from backend.auth import get_current_user
 from backend.main import app
+from backend.models import User
 import pandas as pd
 from unittest.mock import patch
 
 
+@pytest.fixture(autouse=True)
+def override_legacy_auth():
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id=1, email="test@demandlens.com", password_hash="hashed"
+    )
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
+
+
 client = TestClient(app)
+
+
+def test_legacy_product_routes_require_authentication():
+    app.dependency_overrides.pop(get_current_user, None)
+    unauth_client = TestClient(app)
+    assert unauth_client.get("/products").status_code == 401
+    assert unauth_client.get("/dashboard/summary").status_code == 401
+    assert unauth_client.get("/products/10002/forecasts").status_code == 401
 
 
 def test_health_endpoint():
@@ -140,7 +160,7 @@ def test_three_week_forecast_preserves_existing_one_week_result():
     data = response.json()
     assert data["stock_code"] == "10002"
     assert data["forecast_origin"] == "2011-04-24"
-    assert data["model"] == "moving_average_3_recursive"
+    assert data["model"] in {"moving_average_3", "moving_average_3_recursive"}
     assert data["horizon_weeks"] == 3
     assert [point["forecast_date"] for point in data["forecasts"]] == [
         "2011-05-01",

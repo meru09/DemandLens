@@ -19,14 +19,44 @@ export type ForecastResponse = {
 export type ForecastPoint = {
   forecast_date: string;
   predicted_units: number;
+  lower_bound?: number | null;
+  upper_bound?: number | null;
+};
+
+export type DataSufficiencyInfo = {
+  total_weeks: number;
+  non_zero_weeks: number;
+  zero_share: number;
+  level: string;
+  warnings: string[];
+};
+
+export type ForecastReliabilityInfo = {
+  level: string;
+  summary: string;
+};
+
+export type BusinessInsightsInfo = {
+  demand_trend: string;
+  trend_change_pct: number;
+  trend_summary: string;
+  unusual_movement: boolean;
+  unusual_movement_detail: string;
+  monitoring_priority: string;
+  recommended_actions: string[];
 };
 
 export type ForecastHorizonResponse = {
   stock_code: string;
   forecast_origin: string;
   model: string;
+  model_label?: string | null;
+  selection_reason?: string | null;
   horizon_weeks: number;
   forecasts: ForecastPoint[];
+  data_sufficiency?: DataSufficiencyInfo | null;
+  reliability?: ForecastReliabilityInfo | null;
+  business_insights?: BusinessInsightsInfo | null;
 };
 
 export type ForecastHorizonMetric = {
@@ -36,6 +66,22 @@ export type ForecastHorizonMetric = {
   naive_rmse: number | null;
   moving_average_mae: number | null;
   moving_average_rmse: number | null;
+  selected_model_mae?: number | null;
+  selected_model_rmse?: number | null;
+  selected_model_wape?: number | null;
+  selected_model_mase?: number | null;
+};
+
+export type ModelComparisonEntry = {
+  model: string;
+  label: string;
+  eligible: boolean;
+  reason?: string | null;
+  overall_mae?: number | null;
+  overall_rmse?: number | null;
+  overall_wape?: number | null;
+  overall_mase?: number | null;
+  is_selected: boolean;
 };
 
 export type BacktestComparisonPoint = {
@@ -53,7 +99,13 @@ export type BacktestComparisonPoint = {
 export type ProductForecastEvaluationResponse = {
   stock_code: string;
   evaluation_method: string;
+  selected_model?: string | null;
+  selected_model_label?: string | null;
+  selection_reason?: string | null;
+  data_sufficiency?: DataSufficiencyInfo | null;
+  reliability?: ForecastReliabilityInfo | null;
   metrics: ForecastHorizonMetric[];
+  model_comparisons?: ModelComparisonEntry[] | null;
   comparisons?: BacktestComparisonPoint[];
   comparisons_by_horizon?: Record<number, BacktestComparisonPoint[]>;
 };
@@ -192,5 +244,33 @@ export type DatasetProcessingResponse = {
     retained_rows: number;
     removed_rows: number;
     [key: string]: unknown;
+  };
+};
+
+export type DatasetDeleteResponse = {
+  dataset_id: number;
+  business_id: number;
+  deleted: boolean;
+};
+
+export type GeminiInsightPayload = {
+  historical_summary: string;
+  forecast_explanation: string;
+  anomalies_and_risks: string;
+  recommendations: string[];
+};
+
+export type ProductAiInsightsResponse = {
+  stock_code: string;
+  model: string;
+  status: "ok" | "unavailable" | "error";
+  fallback_used: boolean;
+  message: string;
+  insights: GeminiInsightPayload;
+  grounded_metrics: {
+    total_weeks: number;
+    average_weekly_units: number;
+    selected_model: string;
+    reliability_level?: string | null;
   };
 };
