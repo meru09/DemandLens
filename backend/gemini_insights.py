@@ -199,7 +199,13 @@ def _call_gemini_structured(
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=15000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
 
     prompt = (
         "You are a senior demand planning analyst for DemandLens. "
@@ -214,21 +220,31 @@ def _call_gemini_structured(
         f"TELEMETRY JSON:\n{json.dumps(context, default=str)}"
     )
 
-    response = client.models.generate_content(
-        model=model_name,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=GeminiInsightSections,
-            temperature=0.2,
-        ),
-    )
+    candidate_models = [model_name]
+    if model_name != "gemini-3.5-flash-lite":
+        candidate_models.append("gemini-3.5-flash-lite")
 
-    text = getattr(response, "text", None)
-    if not text:
-        raise ValueError("Gemini returned an empty response.")
+    last_error: Exception | None = None
+    for candidate in candidate_models:
+        try:
+            response = client.models.generate_content(
+                model=candidate,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=GeminiInsightSections,
+                    temperature=0.2,
+                ),
+            )
+            text = getattr(response, "text", None)
+            if not text:
+                raise ValueError("Gemini returned an empty response.")
+            return GeminiInsightSections.model_validate_json(text)
+        except Exception as exc:
+            last_error = exc
 
-    return GeminiInsightSections.model_validate_json(text)
+    assert last_error is not None
+    raise last_error
 
 
 def generate_product_ai_insights(
