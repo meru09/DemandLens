@@ -1,6 +1,8 @@
 
+import os
 from pathlib import Path
 import shutil
+import tempfile
 from uuid import uuid4
 
 from fastapi import (
@@ -38,12 +40,44 @@ from backend.business_schemas import (
 
 from backend.dataset_validation import ( DatasetValidationError, inspect_dataset,)
 from backend.dataset_processing import ( DatasetProcessingError, process_uploaded_dataset,  validate_dataset_mapping,)
+from backend.storage import (
+    StorageAuthError,
+    StorageConfigurationError,
+    StorageError,
+    StorageNetworkError,
+    StorageNotFoundError,
+    delete_object as delete_storage_object,
+    open_local_copy as open_storage_local_copy,
+    save_processed_file as save_storage_processed_file,
+    save_upload_fileobj as save_storage_upload_fileobj,
+)
+
+
+def _raise_storage_http_error(
+    exc: StorageError,
+    *,
+    missing_detail: str = "Dataset file not found.",
+) -> None:
+    if isinstance(exc, StorageNotFoundError):
+        raise HTTPException(status_code=404, detail=missing_detail) from exc
+    if isinstance(exc, (StorageAuthError, StorageConfigurationError, StorageNetworkError)):
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 router = APIRouter(prefix="/businesses", tags=["Businesses"])
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-UPLOAD_DIR = PROJECT_ROOT / "data" / "uploads"
+
+
+def resolve_upload_dir() -> Path:
+    """Resolve the dataset upload directory from UPLOAD_DIR or default project path."""
+    return Path(
+        os.getenv("UPLOAD_DIR", str(PROJECT_ROOT / "data" / "uploads"))
+    ).resolve()
+
+
+UPLOAD_DIR = resolve_upload_dir()
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 
 ALLOWED_EXTENSIONS = {".csv", ".xlsx"}
@@ -395,13 +429,13 @@ def delete_business_workspace(
         .all()
     )
 
-    file_paths_to_remove: list[Path] = []
+    file_refs_to_remove: list[str] = []
     for ds in datasets:
         if ds.file_path:
-            file_paths_to_remove.append(Path(ds.file_path))
+            file_refs_to_remove.append(ds.file_path)
     for rec in processing_records:
         if rec.processed_file_path:
-            file_paths_to_remove.append(Path(rec.processed_file_path))
+            file_refs_to_remove.append(rec.processed_file_path)
 
     upload_dir = UPLOAD_DIR / f"business_{business.id}"
     processed_dir = PROJECT_ROOT / "data" / "processed" / f"business_{business.id}"
@@ -419,11 +453,10 @@ def delete_business_workspace(
         db.rollback()
         raise
 
-    for file_path in file_paths_to_remove:
+    for file_ref in file_refs_to_remove:
         try:
-            if file_path.is_file():
-                file_path.unlink(missing_ok=True)
-        except OSError:
+            delete_storage_object(file_ref)
+        except (OSError, StorageError):
             pass
 
     for dir_path in (upload_dir, processed_dir):
@@ -655,16 +688,11 @@ def upload_dataset(
             detail="Only CSV and XLSX files are supported.",
         )
 
-    business_directory = UPLOAD_DIR / f"business_{current_business.id}"
-    business_directory.mkdir(parents=True, exist_ok=True)
-
-    stored_filename = f"{uuid4().hex}{file_extension}"
-    destination = business_directory / stored_filename
-
     total_size = 0
+    stored_ref: str | None = None
 
-    try:
-        with destination.open("wb") as destination_file:
+    with tempfile.SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode="w+b") as spooled:
+        try:
             while chunk := file.file.read(1024 * 1024):
                 total_size += len(chunk)
 
@@ -674,40 +702,54 @@ def upload_dataset(
                         detail="File exceeds the 50 MB limit.",
                     )
 
-                destination_file.write(chunk)
+                spooled.write(chunk)
 
-        if total_size == 0:
-            raise HTTPException(
-                status_code=400,
-                detail="Uploaded file is empty.",
+            if total_size == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Uploaded file is empty.",
+                )
+
+            try:
+                stored_ref = save_storage_upload_fileobj(
+                    business_id=current_business.id,
+                    extension=file_extension,
+                    fileobj=spooled,
+                    local_upload_dir=UPLOAD_DIR,
+                    content_type=file.content_type,
+                )
+            except StorageError as exc:
+                _raise_storage_http_error(exc)
+
+            dataset = Dataset(
+                business_id=current_business.id,
+                original_filename=original_filename,
+                file_path=stored_ref,
+                status="uploaded",
             )
 
-        dataset = Dataset(
-            business_id=current_business.id,
-            original_filename=original_filename,
-            file_path=str(destination),
-            status="uploaded",
-        )
+            db.add(dataset)
+            db.commit()
+            db.refresh(dataset)
 
-        db.add(dataset)
-        db.commit()
-        db.refresh(dataset)
+            return DatasetUploadResponse(
+                dataset_id=dataset.id,
+                business_id=dataset.business_id,
+                original_filename=dataset.original_filename,
+                status=dataset.status,
+                uploaded_at=dataset.uploaded_at,
+            )
 
-        return DatasetUploadResponse(
-            dataset_id=dataset.id,
-            business_id=dataset.business_id,
-            original_filename=dataset.original_filename,
-            status=dataset.status,
-            uploaded_at=dataset.uploaded_at,
-        )
+        except Exception:
+            db.rollback()
 
-    except Exception:
-        db.rollback()
+            if stored_ref is not None:
+                try:
+                    delete_storage_object(stored_ref)
+                except (OSError, StorageError):
+                    pass
 
-        if destination.exists():
-            destination.unlink()
-
-        raise
+            raise
 
 
 @router.get(
@@ -735,14 +777,11 @@ def preview_dataset(
             detail="Dataset not found.",
         )
 
-    if not Path(dataset.file_path).is_file():
-        raise HTTPException(
-            status_code=404,
-            detail="Dataset file not found.",
-        )
-
     try:
-        inspection = inspect_dataset(dataset.file_path)
+        with open_storage_local_copy(dataset.file_path) as local_path:
+            inspection = inspect_dataset(str(local_path))
+    except StorageError as exc:
+        _raise_storage_http_error(exc)
     except DatasetValidationError as exc:
         raise HTTPException(
             status_code=400,
@@ -785,47 +824,43 @@ def map_dataset_columns(
             detail="Dataset not found.",
         )
 
-    if not Path(dataset.file_path).is_file():
-        raise HTTPException(
-            status_code=404,
-            detail="Dataset file not found.",
-        )
-
     try:
-        inspection = inspect_dataset(dataset.file_path)
+        with open_storage_local_copy(dataset.file_path) as local_path:
+            inspection = inspect_dataset(str(local_path))
+            available_columns = inspection["columns"]
+
+            selected_columns = [
+                mapping.date_column,
+                mapping.product_column,
+                mapping.quantity_column,
+            ]
+
+            missing_columns = [
+                column
+                for column in selected_columns
+                if column not in available_columns
+            ]
+
+            if missing_columns:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Columns not found in dataset: {missing_columns}",
+                )
+
+            # Validate the actual contents of the selected columns.
+            validate_dataset_mapping(
+                file_path=local_path,
+                date_column=mapping.date_column,
+                product_column=mapping.product_column,
+                quantity_column=mapping.quantity_column,
+            )
+    except StorageError as exc:
+        _raise_storage_http_error(exc)
     except DatasetValidationError as exc:
         raise HTTPException(
             status_code=400,
             detail=str(exc),
         ) from exc
-
-    available_columns = inspection["columns"]
-
-    selected_columns = [
-        mapping.date_column,
-        mapping.product_column,
-        mapping.quantity_column,
-    ]
-
-    missing_columns = [
-        column
-        for column in selected_columns
-        if column not in available_columns
-    ]
-
-    if missing_columns:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Columns not found in dataset: {missing_columns}",
-        )
-    # Validate the actual contents of the selected columns.
-    try:
-        validate_dataset_mapping(
-            file_path=dataset.file_path,
-            date_column=mapping.date_column,
-            product_column=mapping.product_column,
-            quantity_column=mapping.quantity_column,
-        )
     except DatasetProcessingError as exc:
         raise HTTPException(
             status_code=400,
@@ -876,12 +911,6 @@ def process_business_dataset(
             detail="Dataset not found.",
         )
 
-    if not Path(dataset.file_path).is_file():
-        raise HTTPException(
-            status_code=404,
-            detail="Dataset file not found.",
-        )
-
     # Require all three column mappings before processing.
     if not all([
         dataset.date_column,
@@ -894,30 +923,22 @@ def process_business_dataset(
         )
 
     try:
-        result = process_uploaded_dataset(
-            file_path=dataset.file_path,
-            date_column=dataset.date_column,
-            product_column=dataset.product_column,
-            quantity_column=dataset.quantity_column,
-        )
+        with open_storage_local_copy(dataset.file_path) as local_path:
+            result = process_uploaded_dataset(
+                file_path=local_path,
+                date_column=dataset.date_column,
+                product_column=dataset.product_column,
+                quantity_column=dataset.quantity_column,
+            )
+    except StorageError as exc:
+        _raise_storage_http_error(exc)
     except DatasetProcessingError as exc:
         raise HTTPException(
             status_code=400,
             detail=str(exc),
         ) from exc
 
-    # Store output separately for this business and dataset.
-    output_directory = (
-        PROJECT_ROOT
-        / "data"
-        / "processed"
-        / f"business_{current_business.id}"
-    )
-    output_directory.mkdir(parents=True, exist_ok=True)
-
-    output_filename = f"dataset_{dataset.id}_{uuid4().hex}.csv"
-    output_path = output_directory / output_filename
-    temporary_path = output_path.with_suffix(".tmp")
+    local_processed_dir = PROJECT_ROOT / "data" / "processed"
 
     previous_processing = (
         db.query(DatasetProcessing)
@@ -925,8 +946,8 @@ def process_business_dataset(
         .first()
     )
 
-    old_output_path = (
-        Path(previous_processing.processed_file_path)
+    old_output_ref = (
+        previous_processing.processed_file_path
         if previous_processing is not None
         else None
     )
@@ -934,22 +955,34 @@ def process_business_dataset(
     report = result["cleaning_report"]
     weekly_sales = result["weekly_sales"]
 
+    tmp_csv = tempfile.NamedTemporaryFile(suffix=".csv", delete=False)
+    tmp_csv_path = Path(tmp_csv.name)
+    tmp_csv.close()
+    new_output_ref: str | None = None
+
     try:
-        # Write the new output before changing the database record.
-        weekly_sales.to_csv(temporary_path, index=False)
-        temporary_path.replace(output_path)
+        weekly_sales.to_csv(tmp_csv_path, index=False)
+        try:
+            new_output_ref = save_storage_processed_file(
+                business_id=current_business.id,
+                dataset_id=dataset.id,
+                local_source_path=tmp_csv_path,
+                local_processed_dir=local_processed_dir,
+            )
+        except StorageError as exc:
+            _raise_storage_http_error(exc)
 
         if previous_processing is None:
             processing_record = DatasetProcessing(
                 dataset_id=dataset.id,
                 business_id=current_business.id,
-                processed_file_path=str(output_path),
+                processed_file_path=new_output_ref,
                 cleaning_report=report,
                 retained_rows=report["retained_rows"],
             )
             db.add(processing_record)
         else:
-            previous_processing.processed_file_path = str(output_path)
+            previous_processing.processed_file_path = new_output_ref
             previous_processing.cleaning_report = report
             previous_processing.retained_rows = report["retained_rows"]
 
@@ -960,21 +993,22 @@ def process_business_dataset(
     except Exception:
         db.rollback()
 
-        if temporary_path.exists():
-            temporary_path.unlink()
-
-        if output_path.exists():
-            output_path.unlink()
+        if new_output_ref is not None:
+            try:
+                delete_storage_object(new_output_ref)
+            except (OSError, StorageError):
+                pass
 
         raise
+    finally:
+        tmp_csv_path.unlink(missing_ok=True)
 
     # Remove the previous output only after the new result is committed.
-    if (
-        old_output_path is not None
-        and old_output_path != output_path
-        and old_output_path.is_file()
-    ):
-        old_output_path.unlink()
+    if old_output_ref is not None and old_output_ref != new_output_ref:
+        try:
+            delete_storage_object(old_output_ref)
+        except (OSError, StorageError):
+            pass
 
     return DatasetProcessingResponse(
         dataset_id=dataset.id,
@@ -1071,10 +1105,10 @@ def delete_business_dataset(
         .all()
     )
 
-    file_paths_to_remove = [Path(dataset.file_path)]
+    file_refs_to_remove = [dataset.file_path]
     for record in processing_records:
         if record.processed_file_path:
-            file_paths_to_remove.append(Path(record.processed_file_path))
+            file_refs_to_remove.append(record.processed_file_path)
 
     try:
         for record in processing_records:
@@ -1085,11 +1119,10 @@ def delete_business_dataset(
         db.rollback()
         raise
 
-    for file_path in file_paths_to_remove:
+    for file_ref in file_refs_to_remove:
         try:
-            if file_path.is_file():
-                file_path.unlink(missing_ok=True)
-        except OSError:
+            delete_storage_object(file_ref)
+        except (OSError, StorageError):
             pass
 
     return DatasetDeleteResponse(

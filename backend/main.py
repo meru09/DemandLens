@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from functools import lru_cache
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -65,12 +66,44 @@ app.include_router(business_router)
 app.include_router(business_products_router)
 
 
+DEFAULT_ALLOWED_ORIGINS = (
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+)
+
+
+def _normalize_origin(origin: str) -> str:
+    return origin.strip().rstrip("/")
+
+
+def get_allowed_origins() -> list[str]:
+    """Return deduplicated CORS origins from ALLOWED_ORIGINS and FRONTEND_URL."""
+    raw_origins = os.getenv("ALLOWED_ORIGINS", "")
+    parsed = [
+        _normalize_origin(item)
+        for item in raw_origins.split(",")
+        if _normalize_origin(item)
+    ]
+    if not parsed:
+        parsed = list(DEFAULT_ALLOWED_ORIGINS)
+
+    frontend_url = _normalize_origin(os.getenv("FRONTEND_URL", ""))
+    if frontend_url:
+        parsed.append(frontend_url)
+
+    return list(dict.fromkeys(parsed))
+
+
+def get_allowed_origin_regex() -> str | None:
+    """Return optional CORS origin regex from ALLOWED_ORIGIN_REGEX."""
+    pattern = os.getenv("ALLOWED_ORIGIN_REGEX", "").strip()
+    return pattern or None
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=get_allowed_origins(),
+    allow_origin_regex=get_allowed_origin_regex(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],

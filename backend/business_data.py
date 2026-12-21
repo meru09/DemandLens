@@ -5,6 +5,14 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from backend.models import Dataset, DatasetProcessing
+from backend.storage import (
+    StorageAuthError,
+    StorageConfigurationError,
+    StorageError,
+    StorageNetworkError,
+    StorageNotFoundError,
+    open_local_copy,
+)
 
 
 def load_business_dataset(
@@ -48,21 +56,24 @@ def load_business_dataset(
             detail="Processed dataset is not available.",
         )
 
-    processed_file = Path(processing.processed_file_path)
-
-    if not processed_file.is_file():
+    try:
+        with open_local_copy(processing.processed_file_path) as processed_file:
+            sales = pd.read_csv(
+                processed_file,
+                dtype={"StockCode": str},
+                parse_dates=["InvoiceDate"],
+            )
+    except StorageNotFoundError as exc:
         raise HTTPException(
             status_code=500,
             detail="Processed dataset file is missing.",
-        )
-
-    try:
-        sales = pd.read_csv(
-            processed_file,
-            dtype={"StockCode": str},
-            parse_dates=["InvoiceDate"],
-        )
-    except (OSError, ValueError, pd.errors.ParserError) as exc:
+        ) from exc
+    except (StorageAuthError, StorageConfigurationError, StorageNetworkError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
+    except (StorageError, OSError, ValueError, pd.errors.ParserError) as exc:
         raise HTTPException(
             status_code=500,
             detail="Could not load the processed dataset.",
