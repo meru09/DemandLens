@@ -1,6 +1,7 @@
 
 from datetime import datetime
 
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
@@ -8,6 +9,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     business_name: str = Field(min_length=2, max_length=150)
+    role: Literal["OWNER", "MEMBER", "owner", "member"] = "OWNER"
 
     @field_validator("email", mode="before")
     @classmethod
@@ -57,6 +59,7 @@ class TokenResponse(BaseModel):
 class RegisterResponse(TokenResponse):
     user: UserResponse
     business: BusinessResponse
+    membership_status: str = "APPROVED"
 
 
 class LoginResponse(TokenResponse):
@@ -70,4 +73,29 @@ class ChangePasswordRequest(BaseModel):
 
 
 class ChangePasswordResponse(BaseModel):
+    message: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value):
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+
+class ForgotPasswordResponse(BaseModel):
+    message: str
+    dev_reset_url: str | None = None
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ResetPasswordResponse(BaseModel):
     message: str

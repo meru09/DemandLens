@@ -422,7 +422,7 @@ function InsightsWorkspaceContent() {
           <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
             Analytical Intelligence Report
           </span>
-          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
             Demand Insights &amp; Performance
           </h1>
           <p className="font-body text-body-md text-secondary-muted max-w-2xl">
@@ -460,7 +460,7 @@ function InsightsWorkspaceContent() {
         <div className="h-80 animate-pulse rounded-md border border-outline/20 bg-surface-elevated" />
       ) : processedDatasets.length === 0 ? (
         <section className="bg-surface-elevated border border-dashed border-outline/30 rounded-lg p-2xl text-center">
-          <h2 className="font-headline text-headline-md text-on-surface-elevated">
+          <h2 className="font-sans text-xl font-semibold tracking-tight text-on-surface-elevated">
             No processed dataset available
           </h2>
           <p className="mx-auto mt-sm max-w-md font-body text-body-md text-secondary-muted">
@@ -517,7 +517,7 @@ function InsightsWorkspaceContent() {
                     <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
                       Gemini Demand Intelligence
                     </span>
-                    <h2 className="font-headline text-headline-md text-on-surface">
+                    <h2 className="font-sans text-xl font-semibold tracking-tight text-on-surface">
                       AI-Grounded SKU Narrative
                     </h2>
                     <p className="font-body text-body-sm text-secondary-muted">
@@ -609,7 +609,7 @@ function InsightsWorkspaceContent() {
               {/* Section 2: Observed Facts (Historical Ledger) */}
               <section className="flex flex-col gap-md">
                 <div className="flex flex-wrap items-center justify-between gap-sm">
-                  <h2 className="font-headline text-headline-md text-on-surface">
+                  <h2 className="font-sans text-xl font-semibold tracking-tight text-on-surface">
                     Observed Demand Signals
                   </h2>
                   <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">

@@ -574,3 +574,174 @@ def test_change_password_verifies_current_password_and_updates_login(client):
         ).status_code
         == 200
     )
+
+
+def test_member_signup_pending_approval_and_rejection_flow(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("backend.business.UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr("backend.business.PROJECT_ROOT", tmp_path)
+
+    owner = _register(client, "ownergate@example.com", "North Coast Supply")
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    biz_id = owner["business"]["id"]
+
+    # Nonexistent business returns 404
+    missing = client.post(
+        "/auth/register",
+        json={
+            "email": "lost@example.com",
+            "password": "StrongPassword123!",
+            "business_name": "Does Not Exist",
+            "role": "MEMBER",
+        },
+    )
+    assert missing.status_code == 404
+
+    # Member signup against existing business creates PENDING membership
+    pending_reg = client.post(
+        "/auth/register",
+        json={
+            "email": "joiner1@example.com",
+            "password": "StrongPassword123!",
+            "business_name": "north coast supply",
+            "role": "MEMBER",
+        },
+    )
+    assert pending_reg.status_code == 201
+    assert pending_reg.json()["membership_status"] == "PENDING"
+    joiner1_id = pending_reg.json()["user"]["id"]
+    joiner1_headers = {"Authorization": f"Bearer {pending_reg.json()['access_token']}"}
+
+    # Pending member sees PENDING in GET /businesses but cannot access protected business data
+    my_biz = client.get("/businesses", headers=joiner1_headers).json()
+    assert len(my_biz) == 1
+    assert my_biz[0]["business_id"] == biz_id
+    assert my_biz[0]["status"] == "PENDING"
+    assert client.get(f"/businesses/{biz_id}", headers=joiner1_headers).status_code == 404
+    assert client.get(f"/businesses/{biz_id}/datasets", headers=joiner1_headers).status_code == 404
+
+    # Pending member cannot approve themselves
+    assert (
+        client.post(
+            f"/businesses/{biz_id}/members/{joiner1_id}/approve",
+            headers=joiner1_headers,
+        ).status_code
+        == 404
+    )
+
+    # Owner views members and approves joiner1
+    roster = client.get(f"/businesses/{biz_id}/members", headers=owner_headers).json()
+    assert any(m["user_id"] == joiner1_id and m["status"] == "PENDING" for m in roster)
+
+    approve = client.post(
+        f"/businesses/{biz_id}/members/{joiner1_id}/approve",
+        headers=owner_headers,
+    )
+    assert approve.status_code == 200
+    assert approve.json()["status"] == "APPROVED"
+
+    # Approved member can now access protected workspace data
+    assert client.get(f"/businesses/{biz_id}", headers=joiner1_headers).status_code == 200
+    assert client.get(f"/businesses/{biz_id}/datasets", headers=joiner1_headers).status_code == 200
+
+    # Second joiner gets rejected -> membership removed
+    pending_reg2 = client.post(
+        "/auth/register",
+        json={
+            "email": "joiner2@example.com",
+            "password": "StrongPassword123!",
+            "business_name": "North Coast Supply",
+            "role": "MEMBER",
+        },
+    )
+    assert pending_reg2.status_code == 201
+    joiner2_id = pending_reg2.json()["user"]["id"]
+    joiner2_headers = {"Authorization": f"Bearer {pending_reg2.json()['access_token']}"}
+
+    reject = client.post(
+        f"/businesses/{biz_id}/members/{joiner2_id}/reject",
+        headers=owner_headers,
+    )
+    assert reject.status_code == 200
+    assert reject.json()["removed"] is True
+    assert client.get("/businesses", headers=joiner2_headers).json() == []
+
+
+def test_removed_member_join_request_flow(client):
+    owner = _register(client, "owner_jr@example.com", "Harborline Supply")
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    biz_id = owner["business"]["id"]
+
+    # Register a second user (with their own workspace), add as member, then remove them
+    member = _register(client, "member_jr@example.com", "Temp Workspace")
+    member_id = member["user"]["id"]
+    member_biz_id = member["business"]["id"]
+    member_headers = {"Authorization": f"Bearer {member['access_token']}"}
+
+    # Member deletes their own Temp Workspace so they have 0 memberships after removal
+    del_own = client.delete(f"/businesses/{member_biz_id}", headers=member_headers)
+    assert del_own.status_code == 200
+
+    # Owner adds member, then removes them
+    add_resp = client.post(
+        f"/businesses/{biz_id}/members",
+        headers=owner_headers,
+        json={"email": "member_jr@example.com", "role": "member"},
+    )
+    assert add_resp.status_code == 201
+
+    rem_resp = client.delete(
+        f"/businesses/{biz_id}/members/{member_id}",
+        headers=owner_headers,
+    )
+    assert rem_resp.status_code == 200
+    assert client.get("/businesses", headers=member_headers).json() == []
+
+    # User with 0 approved memberships cannot access protected business data
+    assert client.get(f"/businesses/{biz_id}", headers=member_headers).status_code == 404
+    assert client.get(f"/businesses/{biz_id}/datasets", headers=member_headers).status_code == 404
+
+    # Nonexistent business returns 404
+    missing_resp = client.post(
+        "/businesses/join-request",
+        headers=member_headers,
+        json={"business_name": "Does Not Exist Co"},
+    )
+    assert missing_resp.status_code == 404
+
+    # Removed member requests to join existing business (case-insensitive) -> PENDING
+    join_resp = client.post(
+        "/businesses/join-request",
+        headers=member_headers,
+        json={"business_name": "harborline supply"},
+    )
+    assert join_resp.status_code == 201
+    join_data = join_resp.json()
+    assert join_data["business_id"] == biz_id
+    assert join_data["role"] == "member"
+    assert join_data["status"] == "PENDING"
+
+    # Still cannot access protected data while PENDING
+    assert client.get(f"/businesses/{biz_id}", headers=member_headers).status_code == 404
+    assert client.get(f"/businesses/{biz_id}/datasets", headers=member_headers).status_code == 404
+
+    # Duplicate pending request returns 409
+    dup_pending = client.post(
+        "/businesses/join-request",
+        headers=member_headers,
+        json={"business_name": "Harborline Supply"},
+    )
+    assert dup_pending.status_code == 409
+
+    # Owner approves -> duplicate request while APPROVED also returns 409
+    approve_resp = client.post(
+        f"/businesses/{biz_id}/members/{member_id}/approve",
+        headers=owner_headers,
+    )
+    assert approve_resp.status_code == 200
+
+    dup_approved = client.post(
+        "/businesses/join-request",
+        headers=member_headers,
+        json={"business_name": "Harborline Supply"},
+    )
+    assert dup_approved.status_code == 409

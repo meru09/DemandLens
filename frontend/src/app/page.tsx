@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { BrandIcon, DemandLensLogo } from "@/components/BrandMark";
 import { getToken } from "@/lib/auth";
@@ -242,6 +242,55 @@ export default function LandingPage() {
   const [selectedBizIdx, setSelectedBizIdx] = useState(0);
   const [selectedStageIdx, setSelectedStageIdx] = useState(0);
   const [selectedHorizon, setSelectedHorizon] = useState<1 | 2 | 3>(3);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  const workflowRef = useRef<HTMLElement | null>(null);
+  const evalRef = useRef<HTMLElement | null>(null);
+  const audienceRef = useRef<HTMLElement | null>(null);
+  const ctaRef = useRef<HTMLElement | null>(null);
+
+  const [workflowVisible, setWorkflowVisible] = useState(false);
+  const [evalVisible, setEvalVisible] = useState(false);
+  const [audienceVisible, setAudienceVisible] = useState(false);
+  const [ctaVisible, setCtaVisible] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    const targets: Array<[HTMLElement | null, () => void]> = [
+      [workflowRef.current, () => setWorkflowVisible(true)],
+      [evalRef.current, () => setEvalVisible(true)],
+      [audienceRef.current, () => setAudienceVisible(true)],
+      [ctaRef.current, () => setCtaVisible(true)],
+    ];
+    if (typeof IntersectionObserver === "undefined") {
+      targets.forEach(([, show]) => show());
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const match = targets.find(([el]) => el === entry.target);
+            if (match) {
+              match[1]();
+              observer.unobserve(entry.target);
+            }
+          }
+        }
+      },
+      { threshold: 0.14 }
+    );
+    targets.forEach(([el]) => {
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, []);
 
   const biz = PREVIEW_BUSINESSES[selectedBizIdx];
   const stage = WORKFLOW_STAGES[selectedStageIdx];
@@ -255,7 +304,13 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-on-canvas font-body antialiased">
       {/* Sticky Three-Zone Architectural Navigation */}
-      <header className="sticky top-0 z-40 bg-surface-deep/90 backdrop-blur-md border-b border-outline/20">
+      <header
+        className={`sticky top-0 z-40 transition-all duration-200 ${
+          isScrolled
+            ? "backdrop-blur-md bg-[#0f171d]/80 border-b border-white/[0.06] shadow-[0_8px_30px_-18px_rgba(0,0,0,0.8)]"
+            : "bg-surface-deep/90 backdrop-blur-md border-b border-white/[0.05]"
+        }`}
+      >
         <div className="max-w-[1200px] mx-auto px-lg lg:px-2xl h-16 flex items-center justify-between gap-8">
           <a
             href="#top"
@@ -315,9 +370,9 @@ export default function LandingPage() {
 
       <main id="top" className="flex-1">
         {/* Cinematic Hero Stage */}
-        <section className="relative overflow-hidden border-b border-outline/20 bg-surface-deep dl-hero-atmosphere">
+        <section className="relative overflow-hidden border-b border-white/[0.08] bg-surface-deep dl-hero-atmosphere">
           <svg
-            className="absolute inset-0 w-full h-full pointer-events-none opacity-20"
+            className="absolute inset-0 w-full h-full pointer-events-none opacity-15 [mask-image:radial-gradient(ellipse_80%_70%_at_50%_40%,#000_40%,transparent_100%)]"
             preserveAspectRatio="none"
             viewBox="0 0 1200 640"
             fill="none"
@@ -334,29 +389,44 @@ export default function LandingPage() {
           <div className="relative max-w-[1200px] mx-auto px-lg lg:px-2xl py-2xl lg:py-3xl">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-2xl items-center">
               {/* Left Editorial Thesis */}
-              <div className="lg:col-span-5 flex flex-col gap-lg animate-fade-up">
-                <p className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+              <div className="lg:col-span-5 flex flex-col gap-lg">
+                <p
+                  className="font-eyebrow text-eyebrow uppercase text-chart-forecast animate-fade-up"
+                  style={{ animationDelay: "40ms" }}
+                >
                   Multi-Business Demand Intelligence
                 </p>
-                <h1 className="font-headline text-display-lg-mobile lg:text-display-lg text-on-surface text-balance">
+                <h1
+                  className="font-headline text-display-lg-mobile lg:text-display-lg tracking-[-0.02em] leading-[1.08] text-on-surface text-balance animate-fade-up"
+                  style={{ animationDelay: "110ms" }}
+                >
                   Clarity in every signal.
                 </h1>
-                <p className="font-body text-body-lg text-secondary-muted text-pretty max-w-prose">
+                <p
+                  className="font-body text-body-lg text-secondary-muted text-pretty max-w-prose animate-fade-up"
+                  style={{ animationDelay: "180ms" }}
+                >
                   Turn historical sales exports into holdout-validated 3-week demand forecasts and clear, grounded executive briefs.
                 </p>
-                <div className="flex flex-wrap items-center gap-md pt-xs">
+                <div
+                  className="flex flex-wrap items-center gap-md pt-xs animate-fade-up"
+                  style={{ animationDelay: "250ms" }}
+                >
                   <Link
                     href={hasSession ? "/dashboard" : "/register"}
-                    className="inline-flex items-center justify-center gap-sm px-5 py-2.5 rounded bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0"
+                    className="group relative overflow-hidden inline-flex items-center justify-center gap-sm px-5 py-2.5 rounded bg-primary text-on-primary hover:bg-primary-hover hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-6px_rgba(143,192,218,0.28)] transition-all duration-200 whitespace-nowrap shrink-0"
                   >
                     <span className="font-label text-label-lg">
                       {hasSession ? "Open workspace" : "Create workspace"}
                     </span>
-                    <BrandIcon name="arrow_forward" className="h-[18px] w-[18px]" />
+                    <BrandIcon
+                      name="arrow_forward"
+                      className="h-[18px] w-[18px] transition-transform duration-200 group-hover:translate-x-0.5"
+                    />
                   </Link>
                   <a
                     href="#signal-stage"
-                    className="inline-flex items-center justify-center gap-sm px-4 py-2.5 rounded bg-surface-deep/80 text-on-surface border border-outline/25 hover:border-chart-forecast/40 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-sm px-4 py-2.5 rounded bg-surface-deep/80 text-on-surface border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] hover:border-chart-forecast/40 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0"
                   >
                     <BrandIcon name="query_stats" className="h-[18px] w-[18px] text-chart-forecast" />
                     <span className="font-label text-label-md">
@@ -365,7 +435,10 @@ export default function LandingPage() {
                   </a>
                 </div>
 
-                <div className="pt-md border-t border-outline/15 flex flex-wrap items-center gap-x-md gap-y-xs font-body text-body-sm text-secondary-muted">
+                <div
+                  className="pt-md border-t border-white/[0.08] flex flex-wrap items-center gap-x-md gap-y-xs font-body text-body-sm text-secondary-muted animate-fade-up"
+                  style={{ animationDelay: "310ms" }}
+                >
                   <span>CSV &amp; XLSX ingestion</span>
                   <span aria-hidden="true">·</span>
                   <span>1–3 week horizons</span>
@@ -375,14 +448,25 @@ export default function LandingPage() {
               </div>
 
               {/* Right Interactive Multi-Business Signal Stage */}
-              <div id="signal-stage" className="lg:col-span-7 animate-fade-up">
-                <div className="dl-surface-accent rounded-lg overflow-hidden">
-                  <div className="bg-canvas/90 px-lg py-sm border-b border-outline/20 flex flex-wrap items-center justify-between gap-sm">
+              <div id="signal-stage" className="relative lg:col-span-7 animate-fade-up" style={{ animationDelay: "180ms" }}>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-8 -z-0 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(143,192,218,0.14)_0%,rgba(18,78,102,0.06)_45%,transparent_75%)] blur-2xl"
+                />
+                <div className="relative dl-surface-accent rounded-lg overflow-hidden border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_24px_48px_-24px_rgba(0,0,0,0.85)]">
+                  <div className="bg-canvas/90 px-lg py-sm border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-sm">
                     <div
                       role="tablist"
                       aria-label="Sample business workspace"
-                      className="flex flex-wrap items-center gap-xs"
+                      className="grid grid-cols-3 relative rounded-md bg-surface-deep/70 p-0.5 border border-white/[0.06]"
                     >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded bg-primary transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                        style={{
+                          transform: `translateX(${selectedBizIdx * 100}%)`,
+                        }}
+                      />
                       {PREVIEW_BUSINESSES.map((item, idx) => {
                         const active = idx === selectedBizIdx;
                         return (
@@ -392,9 +476,9 @@ export default function LandingPage() {
                             role="tab"
                             aria-selected={active}
                             onClick={() => setSelectedBizIdx(idx)}
-                            className={`px-sm py-xs rounded font-label text-label-md transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+                            className={`relative z-10 px-sm py-xs rounded font-label text-label-md transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                               active
-                                ? "bg-primary text-on-primary"
+                                ? "text-on-primary"
                                 : "text-secondary-muted hover:text-on-surface"
                             }`}
                           >
@@ -408,7 +492,7 @@ export default function LandingPage() {
                     </span>
                   </div>
 
-                  <div className="p-lg lg:p-xl flex flex-col gap-lg">
+                  <div key={selectedBizIdx} className="p-lg lg:p-xl flex flex-col gap-lg animate-panel-enter">
                     <div className="flex flex-wrap items-start justify-between gap-md">
                       <div className="flex flex-col gap-xs">
                         <span className="font-metric text-metric-sm text-secondary-muted">
@@ -520,6 +604,7 @@ export default function LandingPage() {
                           strokeWidth="2.5"
                           strokeLinecap="round"
                           strokeLinejoin="round"
+                          className="dl-draw-hist"
                         />
                         <path
                           d={biz.fcstPath}
@@ -529,6 +614,7 @@ export default function LandingPage() {
                           strokeDasharray="6 4"
                           strokeLinecap="round"
                           strokeLinejoin="round"
+                          className="dl-draw-fcst"
                         />
 
                         <circle cx="460" cy={biz.splitY} r="4" fill="#4A7D97" stroke="#141D23" strokeWidth="1.5" />
@@ -575,15 +661,18 @@ export default function LandingPage() {
 
         {/* Interactive 6-Stage Workflow Explorer */}
         <section
+          ref={workflowRef}
           id="workflow"
-          className="max-w-[1200px] mx-auto px-lg lg:px-2xl py-3xl border-b border-outline/20"
+          className={`max-w-[1200px] mx-auto px-lg lg:px-2xl py-3xl border-b border-white/[0.08] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            workflowVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
+          }`}
         >
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-lg mb-2xl">
             <div className="max-w-xl">
               <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
                 Pipeline Architecture
               </span>
-              <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface mt-sm text-balance">
+              <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface mt-sm text-balance">
                 From raw export to clear action.
               </h2>
             </div>
@@ -593,7 +682,7 @@ export default function LandingPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-xl items-stretch">
-            <div className="lg:col-span-5 flex flex-col gap-xs">
+            <div className="relative lg:col-span-5 flex flex-col gap-xs">
               {WORKFLOW_STAGES.map((item, idx) => {
                 const active = idx === selectedStageIdx;
                 return (
@@ -601,12 +690,18 @@ export default function LandingPage() {
                     key={item.num}
                     type="button"
                     onClick={() => setSelectedStageIdx(idx)}
-                    className={`text-left px-md py-md rounded-md flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change cursor-pointer ${
+                    className={`relative text-left px-md py-md rounded-md flex items-center justify-between gap-md transition-all duration-200 cursor-pointer ${
                       active
-                        ? "dl-surface-accent text-on-surface"
-                        : "bg-surface-deep/75 border border-outline/15 text-secondary-muted hover:text-on-surface hover:bg-surface-elevated/60"
+                        ? "dl-surface-accent border border-white/[0.1] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] text-on-surface"
+                        : "bg-surface-deep/75 border border-white/[0.06] text-secondary-muted hover:text-on-surface hover:bg-surface-elevated/60"
                     }`}
                   >
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-chart-forecast transition-all duration-200 ${
+                        active ? "opacity-100 scale-y-100" : "opacity-0 scale-y-50"
+                      }`}
+                    />
                     <div className="flex items-center gap-md">
                       <span
                         className={`font-metric text-metric-sm tabular-nums ${
@@ -630,12 +725,15 @@ export default function LandingPage() {
               })}
             </div>
 
-            <div className="lg:col-span-7 dl-surface rounded-lg p-xl flex flex-col justify-between gap-xl">
+            <div
+              key={selectedStageIdx}
+              className="lg:col-span-7 dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] p-xl flex flex-col justify-between gap-xl animate-panel-enter"
+            >
               <div className="flex flex-col gap-sm">
                 <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
                   {stage.eyebrow}
                 </span>
-                <h3 className="font-headline text-headline-md text-on-surface-elevated text-balance">
+                <h3 className="font-sans text-xl font-semibold tracking-tight text-on-surface-elevated text-balance">
                   {stage.title}
                 </h3>
                 <p className="font-body text-body-md text-secondary-muted max-w-prose">
@@ -687,15 +785,18 @@ export default function LandingPage() {
 
         {/* Interactive Horizon & Baseline Evaluation Showcase */}
         <section
+          ref={evalRef}
           id="capabilities"
-          className="max-w-[1200px] mx-auto px-lg lg:px-2xl py-3xl border-b border-outline/20"
+          className={`max-w-[1200px] mx-auto px-lg lg:px-2xl py-3xl border-b border-white/[0.08] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            evalVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
+          }`}
         >
           <div className="mb-2xl flex flex-col md:flex-row md:items-end justify-between gap-lg">
             <div className="max-w-2xl">
               <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
                 Forecast Evaluation
               </span>
-              <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface mt-sm text-balance">
+              <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface mt-sm text-balance">
                 Every projection benchmarked against reality.
               </h2>
             </div>
@@ -703,8 +804,15 @@ export default function LandingPage() {
             <div
               role="group"
               aria-label="Horizon simulator"
-              className="inline-flex items-center gap-xs bg-surface-deep border border-outline/20 rounded-md p-xs self-start"
+              className="relative grid grid-cols-3 bg-surface-deep border border-white/[0.08] rounded-md p-xs self-start"
             >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded bg-primary transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{
+                  transform: `translateX(${(selectedHorizon - 1) * 100}%)`,
+                }}
+              />
               {([1, 2, 3] as const).map((w) => {
                 const active = selectedHorizon === w;
                 return (
@@ -713,9 +821,9 @@ export default function LandingPage() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSelectedHorizon(w)}
-                    className={`px-md py-xs rounded font-label text-label-md transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`relative z-10 px-md py-xs rounded font-label text-label-md transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                       active
-                        ? "bg-primary text-on-primary"
+                        ? "text-on-primary"
                         : "text-secondary-muted hover:text-on-surface"
                     }`}
                   >
@@ -727,7 +835,7 @@ export default function LandingPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-lg items-stretch">
-            <article className="md:col-span-7 dl-surface rounded-lg p-xl flex flex-col justify-between gap-lg">
+            <article className="md:col-span-7 dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] p-xl flex flex-col justify-between gap-lg">
               <div className="flex flex-wrap items-baseline justify-between gap-md">
                 <div className="flex flex-col gap-xs">
                   <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
@@ -737,7 +845,10 @@ export default function LandingPage() {
                     {horizonData.title}
                   </h3>
                 </div>
-                <span className="font-metric text-metric-lg text-chart-forecast tabular-nums">
+                <span
+                  key={selectedHorizon}
+                  className="font-metric text-metric-lg text-chart-forecast tabular-nums animate-panel-enter"
+                >
                   {horizonData.vol} units
                 </span>
               </div>
@@ -746,10 +857,10 @@ export default function LandingPage() {
               <div className="bg-surface-deep/75 rounded-md p-lg grid grid-cols-1 sm:grid-cols-2 gap-lg">
                 <div className="flex flex-col gap-sm">
                   <div className="flex items-baseline justify-between gap-sm">
-                    <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                    <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted whitespace-nowrap">
                       Model MAE
                     </span>
-                    <span className="font-metric text-metric-md text-chart-forecast tabular-nums">
+                    <span className="font-metric text-metric-md text-chart-forecast tabular-nums whitespace-nowrap shrink-0">
                       {horizonData.mae.toFixed(1)}{" "}
                       <span className="text-body-sm text-secondary-muted">
                         vs. {horizonData.naiveMae.toFixed(1)} naive
@@ -758,8 +869,8 @@ export default function LandingPage() {
                   </div>
                   <div className="h-2 w-full rounded-full bg-surface-elevated overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-chart-forecast transition-transform duration-surface-enter origin-left"
-                      style={{ width: `${maeRatio}%` }}
+                      className="h-full rounded-full bg-chart-forecast transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      style={{ width: evalVisible ? `${maeRatio}%` : "0%" }}
                     />
                   </div>
                   <span className="font-body text-body-sm text-secondary-muted tabular-nums">
@@ -769,10 +880,10 @@ export default function LandingPage() {
 
                 <div className="flex flex-col gap-sm">
                   <div className="flex items-baseline justify-between gap-sm">
-                    <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                    <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted whitespace-nowrap">
                       Model RMSE
                     </span>
-                    <span className="font-metric text-metric-md text-chart-forecast tabular-nums">
+                    <span className="font-metric text-metric-md text-chart-forecast tabular-nums whitespace-nowrap shrink-0">
                       {horizonData.rmse.toFixed(1)}{" "}
                       <span className="text-body-sm text-secondary-muted">
                         vs. {horizonData.naiveRmse.toFixed(1)} naive
@@ -781,8 +892,8 @@ export default function LandingPage() {
                   </div>
                   <div className="h-2 w-full rounded-full bg-surface-elevated overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-chart-historical transition-transform duration-surface-enter origin-left"
-                      style={{ width: `${rmseRatio}%` }}
+                      className="h-full rounded-full bg-chart-historical transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      style={{ width: evalVisible ? `${rmseRatio}%` : "0%" }}
                     />
                   </div>
                   <span className="font-body text-body-sm text-secondary-muted tabular-nums">
@@ -792,7 +903,7 @@ export default function LandingPage() {
               </div>
             </article>
 
-            <article className="md:col-span-5 dl-surface rounded-lg p-xl flex flex-col justify-between gap-lg">
+            <article className="md:col-span-5 dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] p-xl flex flex-col justify-between gap-lg">
               <div className="flex flex-col gap-sm">
                 <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
                   SKU &amp; Executive Signals
@@ -828,26 +939,40 @@ export default function LandingPage() {
 
         {/* Who It Is For — Architectural Hairline Matrix */}
         <section
+          ref={audienceRef}
           id="audience"
-          className="max-w-[1200px] mx-auto px-lg lg:px-2xl py-3xl border-b border-outline/20"
+          className={`max-w-[1200px] mx-auto px-lg lg:px-2xl py-3xl border-b border-white/[0.08] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            audienceVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
+          }`}
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2xl items-start">
             <div className="lg:col-span-4 flex flex-col gap-sm">
               <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
                 Who it is for
               </span>
-              <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface text-balance">
+              <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface text-balance">
                 Designed for teams who steward inventory.
               </h2>
               <p className="font-body text-body-md text-secondary-muted mt-xs">
                 Built for calm weekly planning cycles without bloated spreadsheet macros or opaque forecasting models.
               </p>
             </div>
-            <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-px bg-outline/20 border border-outline/20 rounded-lg overflow-hidden">
+            <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-px bg-white/[0.08] border border-white/[0.08] rounded-lg overflow-hidden shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]">
               {AUDIENCE_GROUPS.map((group) => (
                 <div
                   key={group.index}
-                  className="bg-surface-elevated p-xl flex flex-col justify-between gap-md"
+                  onMouseMove={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    e.currentTarget.style.setProperty(
+                      "--mx",
+                      `${e.clientX - rect.left}px`
+                    );
+                    e.currentTarget.style.setProperty(
+                      "--my",
+                      `${e.clientY - rect.top}px`
+                    );
+                  }}
+                  className="dl-spotlight-card bg-surface-elevated p-xl flex flex-col justify-between gap-md transition-colors duration-200 hover:bg-[#32404c]"
                 >
                   <span className="font-metric text-metric-sm text-chart-forecast">
                     {group.index}
@@ -867,13 +992,22 @@ export default function LandingPage() {
         </section>
 
         {/* Final Cinematic CTA */}
-        <section className="max-w-[1200px] mx-auto px-lg lg:px-2xl py-3xl">
-          <div className="dl-surface-accent rounded-lg p-xl lg:p-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-xl">
+        <section
+          ref={ctaRef}
+          className={`relative max-w-[1200px] mx-auto px-lg lg:px-2xl py-3xl transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            ctaVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
+          }`}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-12 inset-y-8 -z-0 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(143,192,218,0.12)_0%,transparent_70%)] blur-2xl"
+          />
+          <div className="relative dl-surface-accent rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] p-xl lg:p-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-xl">
             <div className="flex flex-col gap-sm max-w-xl">
               <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
                 Get started
               </span>
-              <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface-elevated text-balance">
+              <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface-elevated text-balance">
                 Make your sales history more meaningful.
               </h2>
               <p className="font-body text-body-md text-secondary-muted">

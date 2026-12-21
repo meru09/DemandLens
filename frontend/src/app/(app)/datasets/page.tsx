@@ -179,7 +179,7 @@ export default function DatasetsPage() {
           <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
             Data Management
           </span>
-          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
             Sales Datasets
           </h1>
           <p className="font-body text-body-md text-secondary-muted">
@@ -277,7 +277,7 @@ export default function DatasetsPage() {
       <section className="flex flex-col gap-md">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-md">
           <div>
-            <h2 className="font-headline text-headline-md text-on-surface">
+            <h2 className="font-sans text-xl font-semibold tracking-tight text-on-surface">
               Uploaded Datasets
             </h2>
             <p className="mt-xs font-metric text-metric-sm text-secondary-muted tabular-nums">

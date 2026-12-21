@@ -243,7 +243,7 @@ export default function SalesChart({
         <div>
           <h2
             id="demand-chart-title"
-            className="font-headline text-headline-md text-on-surface-elevated"
+            className="font-sans text-xl font-semibold tracking-tight text-on-surface-elevated"
           >
             {title}
           </h2>
@@ -316,9 +316,9 @@ export default function SalesChart({
       <div className="bg-surface-deep/70 rounded-md p-md">
         <div className="h-64 min-w-0 w-full sm:h-72">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-            <ComposedChart
+              <ComposedChart
               data={chartData}
-              margin={{ top: 20, right: 16, left: -10, bottom: 4 }}
+              margin={{ top: 20, right: 24, left: -10, bottom: 4 }}
             >
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">

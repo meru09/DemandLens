@@ -427,7 +427,7 @@ export default function DashboardPage() {
             {selectedBusiness?.business_name ?? "Workspace"} ·{" "}
             {selectedBusiness?.role ?? "member"} access
           </span>
-          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
             Demand Overview
           </h1>
           <p className="font-body text-body-md text-secondary-muted">
@@ -494,7 +494,7 @@ export default function DashboardPage() {
       {/* 4 Separated Primary KPI Cards */}
       <section
         aria-label="Key demand metrics"
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-lg items-stretch"
+        className="mt-xs grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-lg items-stretch"
       >
         <StatCard
           title={activeSku ? `SKU ${activeSku} units` : "Observed SKU units"}
@@ -521,9 +521,7 @@ export default function DashboardPage() {
             catalogLoading ? "…" : totalProducts.toLocaleString("en-US")
           }
           description={
-            selectedDataset
-              ? `active SKUs in ${selectedDataset.original_filename}`
-              : "No active dataset"
+            selectedDataset ? "active SKUs" : "No active dataset"
           }
           icon="products"
         />
@@ -571,7 +569,7 @@ export default function DashboardPage() {
         </div>
       ) : datasets.length === 0 ? (
         <section className="bg-surface-elevated border border-dashed border-outline/40 rounded-lg p-xl text-center">
-          <h2 className="font-headline text-headline-md text-on-surface-elevated">
+          <h2 className="font-sans text-xl font-semibold tracking-tight text-on-surface-elevated">
             No datasets uploaded to{" "}
             {selectedBusiness?.business_name ?? "this workspace"} yet
           </h2>
@@ -592,7 +590,7 @@ export default function DashboardPage() {
               <span className="inline-flex items-center px-sm py-xs rounded bg-warning/15 text-warning border border-warning/30 font-label text-label-md">
                 Action required
               </span>
-              <h2 className="mt-sm font-headline text-headline-md text-on-surface-elevated">
+              <h2 className="mt-sm font-sans text-xl font-semibold tracking-tight text-on-surface-elevated">
                 Map and process an uploaded dataset
               </h2>
               <p className="mt-xs font-body text-body-md text-secondary-muted">

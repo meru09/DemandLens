@@ -76,6 +76,9 @@ test("fetchAuthenticatedJson attaches Bearer header and parses API errors", asyn
 test("critical DemandLens pages and components exist with expected endpoints", () => {
   const checks: Array<[string, RegExp]> = [
     ["src/app/login/page.tsx", /\/auth\/login/],
+    ["src/app/login/page.tsx", /\/forgot-password/],
+    ["src/app/forgot-password/page.tsx", /\/auth\/forgot-password/],
+    ["src/app/reset-password/page.tsx", /\/auth\/reset-password/],
     ["src/app/register/page.tsx", /\/auth\/register/],
     ["src/components/BusinessSwitcher.tsx", /createBusiness/],
     ["src/app/(app)/datasets/page.tsx", /\/datasets/],
@@ -86,6 +89,9 @@ test("critical DemandLens pages and components exist with expected endpoints", (
     ["src/app/(app)/settings/page.tsx", /renameBusiness/],
     ["src/app/(app)/settings/page.tsx", /\/auth\/change-password/],
     ["src/app/(app)/settings/page.tsx", /Upload limits/],
+    ["src/app/(app)/settings/page.tsx", /Pending requests/],
+    ["src/app/register/page.tsx", /Join workspace \(Member\)/],
+    ["src/components/AppShell.tsx", /Waiting for workspace approval/],
     ["src/lib/workspace-context.tsx", /deleteBusiness/],
   ];
 

@@ -408,6 +408,70 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleApproveMember(userId: number) {
+    if (!token || selectedBusinessId === null) return;
+    const targetId = selectedBusinessId;
+    setRemovingUserId(userId);
+    setMemberActionMsg("");
+    try {
+      const updated = await fetchAuthenticatedJson<BusinessMemberDetail>(
+        `/businesses/${targetId}/members/${userId}/approve`,
+        token,
+        { method: "POST" }
+      );
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: (prev?.businessId === targetId ? prev.members : []).map((m) =>
+          m.user_id === userId ? updated : m
+        ),
+        loading: false,
+        error: "",
+      }));
+      setMemberActionMsg(`Approved ${updated.email}.`);
+    } catch (err) {
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: prev?.businessId === targetId ? prev.members : [],
+        loading: false,
+        error: err instanceof Error ? err.message : "Could not approve member.",
+      }));
+    } finally {
+      setRemovingUserId(null);
+    }
+  }
+
+  async function handleRejectMember(userId: number) {
+    if (!token || selectedBusinessId === null) return;
+    const targetId = selectedBusinessId;
+    setRemovingUserId(userId);
+    setMemberActionMsg("");
+    try {
+      await fetchAuthenticatedJson(
+        `/businesses/${targetId}/members/${userId}/reject`,
+        token,
+        { method: "POST" }
+      );
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: (prev?.businessId === targetId ? prev.members : []).filter(
+          (m) => m.user_id !== userId
+        ),
+        loading: false,
+        error: "",
+      }));
+      setMemberActionMsg("Join request rejected.");
+    } catch (err) {
+      setMembersState((prev) => ({
+        businessId: targetId,
+        members: prev?.businessId === targetId ? prev.members : [],
+        loading: false,
+        error: err instanceof Error ? err.message : "Could not reject request.",
+      }));
+    } finally {
+      setRemovingUserId(null);
+    }
+  }
+
   async function handleDeleteWorkspace(event: React.FormEvent) {
     event.preventDefault();
     if (selectedBusinessId === null || !selectedBusiness) return;
@@ -516,13 +580,13 @@ export default function SettingsPage() {
       }
     >
       {/* Page Header + Active Context */}
-      <header className="flex flex-col gap-xs pb-md border-b border-outline/20">
+      <header className="flex flex-col gap-xs">
         <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
           Workspace &amp; Account Administration
         </span>
         <div className="flex flex-wrap items-center justify-between gap-md">
           <div>
-            <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+            <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
               Settings
             </h1>
             <p className="mt-xs font-body text-body-md text-secondary-muted">
@@ -531,7 +595,7 @@ export default function SettingsPage() {
             </p>
           </div>
           {selectedBusiness && (
-            <div className="rounded border border-outline/25 bg-surface-deep px-md py-xs text-body-sm">
+            <div className="rounded-md border border-white/[0.08] bg-surface-deep/80 px-md py-xs text-body-sm shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]">
               <span className="text-secondary-muted">Active workspace: </span>
               <span className="font-label text-on-surface">
                 {selectedBusiness.business_name}
@@ -543,10 +607,10 @@ export default function SettingsPage() {
           )}
         </div>
 
-        {/* Section Navigation */}
+        {/* Underline Section Navigation */}
         <nav
           aria-label="Settings sections"
-          className="mt-sm flex flex-wrap gap-xs"
+          className="mt-md flex flex-wrap gap-lg border-b border-white/[0.08]"
         >
           {SETTINGS_TABS.map((tab) => {
             const active = activeTab === tab.id;
@@ -555,10 +619,10 @@ export default function SettingsPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`rounded px-md py-sm font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+                className={`-mb-px border-b-2 pb-sm pt-xs font-label text-label-md transition-colors duration-state-change cursor-pointer ${
                   active
-                    ? "bg-primary text-on-primary"
-                    : "border border-outline/25 bg-surface-deep text-secondary-muted hover:text-on-surface hover:bg-surface-elevated"
+                    ? "border-chart-forecast text-on-surface"
+                    : "border-transparent text-secondary-muted hover:text-on-surface"
                 }`}
               >
                 {tab.label}
@@ -570,12 +634,12 @@ export default function SettingsPage() {
 
       {/* SECTION 1: WORKSPACE */}
       {activeTab === "workspace" && (
-        <div className="grid gap-lg lg:grid-cols-2">
-          {/* Workspace Info + Rename + Create */}
-          <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
-            <div className="flex flex-wrap items-start justify-between gap-sm">
+        <div className="max-w-3xl space-y-6">
+          {/* Card 1: Workspace Information */}
+          <section className="dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] p-6 flex flex-col gap-md">
+            <div className="flex flex-wrap items-start justify-between gap-md">
               <div>
-                <h2 className="font-headline text-headline-md text-on-surface">
+                <h2 className="font-sans text-lg font-semibold tracking-tight text-on-surface">
                   Workspace information
                 </h2>
                 <p className="mt-xs font-body text-body-sm text-secondary-muted">
@@ -597,7 +661,7 @@ export default function SettingsPage() {
                     setRenameError("");
                     setRenameSuccess("");
                   }}
-                  className="rounded border border-outline/25 bg-surface-deep px-sm py-xs font-label text-label-sm text-on-surface hover:border-chart-forecast/50 cursor-pointer"
+                  className="rounded-md border border-white/[0.1] bg-surface-deep px-md py-xs font-label text-label-sm text-on-surface hover:border-chart-forecast/50 transition-colors cursor-pointer shrink-0"
                 >
                   Rename workspace
                 </button>
@@ -618,7 +682,7 @@ export default function SettingsPage() {
             {renaming && isOwner && (
               <form
                 onSubmit={handleSaveRename}
-                className="rounded border border-outline/25 bg-surface-deep/80 p-md flex flex-col gap-sm"
+                className="rounded-md border border-white/[0.08] bg-surface-deep/80 p-md flex flex-col gap-sm"
               >
                 <label
                   htmlFor="rename-workspace-input"
@@ -635,7 +699,7 @@ export default function SettingsPage() {
                     setConfirmingRename(false);
                   }}
                   disabled={savingRename}
-                  className="rounded bg-surface-deep border border-outline/30 px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
+                  className="rounded bg-surface-deep border border-white/[0.1] px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
                 />
                 {renameError && (
                   <p role="alert" className="font-body text-body-sm text-error">
@@ -668,7 +732,7 @@ export default function SettingsPage() {
                       setConfirmingRename(false);
                       setRenameError("");
                     }}
-                    className="rounded border border-outline/25 px-md py-xs font-label text-label-sm text-secondary-muted hover:text-on-surface cursor-pointer"
+                    className="rounded border border-white/[0.1] px-md py-xs font-label text-label-sm text-secondary-muted hover:text-on-surface cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -676,42 +740,54 @@ export default function SettingsPage() {
               </form>
             )}
 
-            <dl className="divide-y divide-outline/15 text-body-sm">
-              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-                <dt className="text-secondary-muted">Business name</dt>
-                <dd className="font-label text-label-md text-on-surface">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-white/[0.08] border border-white/[0.08] rounded-md overflow-hidden text-body-sm">
+              <div className="bg-surface-deep/85 p-md flex flex-col gap-xs">
+                <dt className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  Business name
+                </dt>
+                <dd className="font-label text-label-md text-on-surface truncate">
                   {verifiedBusiness?.business_name ??
                     selectedBusiness?.business_name ??
                     "—"}
                 </dd>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-                <dt className="text-secondary-muted">Workspace ID</dt>
-                <dd className="font-metric text-metric-sm tabular-nums text-chart-forecast">
+              <div className="bg-surface-deep/85 p-md flex flex-col gap-xs">
+                <dt className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  Workspace ID
+                </dt>
+                <dd className="font-metric text-metric-md tabular-nums text-chart-forecast">
                   #{verifiedBusiness?.business_id ?? selectedBusinessId ?? "—"}
                 </dd>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-                <dt className="text-secondary-muted">Your role</dt>
+              <div className="bg-surface-deep/85 p-md flex flex-col gap-xs">
+                <dt className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  Your role
+                </dt>
                 <dd className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
                   {selectedBusiness?.role ?? "—"}
                 </dd>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-                <dt className="text-secondary-muted">Created</dt>
+              <div className="bg-surface-deep/85 p-md flex flex-col gap-xs">
+                <dt className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  Created
+                </dt>
                 <dd className="font-metric text-metric-sm text-on-surface">
                   {formatDateTime(verifiedBusiness?.created_at)}
                 </dd>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-                <dt className="text-secondary-muted">Team members</dt>
-                <dd className="font-metric text-metric-sm tabular-nums text-on-surface">
+              <div className="bg-surface-deep/85 p-md flex flex-col gap-xs">
+                <dt className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  Team members
+                </dt>
+                <dd className="font-metric text-metric-md tabular-nums text-on-surface">
                   {verifiedBusiness?.member_count ?? "—"}
                 </dd>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
-                <dt className="text-secondary-muted">Uploaded datasets</dt>
-                <dd className="font-metric text-metric-sm tabular-nums text-on-surface">
+              <div className="bg-surface-deep/85 p-md flex flex-col gap-xs">
+                <dt className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                  Uploaded datasets
+                </dt>
+                <dd className="font-metric text-metric-md tabular-nums text-on-surface">
                   {verifiedBusiness?.dataset_count ?? datasets.length}
                 </dd>
               </div>
@@ -731,7 +807,7 @@ export default function SettingsPage() {
                   onChange={(event) =>
                     setSelectedBusinessId(Number(event.target.value))
                   }
-                  className="w-full rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
+                  className="w-full rounded bg-surface-deep border border-white/[0.1] px-md py-sm font-body text-body-sm text-on-surface focus:border-chart-forecast focus:outline-none"
                 >
                   {businesses.map((business) => (
                     <option
@@ -745,31 +821,35 @@ export default function SettingsPage() {
                 </select>
               </div>
             )}
+          </section>
 
-            <form
-              onSubmit={handleCreateWorkspace}
-              className="mt-sm border-t border-outline/15 pt-md flex flex-col gap-sm"
-            >
-              <label
-                htmlFor="new-workspace-name"
-                className="block font-eyebrow text-eyebrow uppercase text-secondary-muted"
-              >
+          {/* Card 2: Create Additional Workspace */}
+          <section className="dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] p-6 flex flex-col gap-md">
+            <div>
+              <h2 className="font-sans text-lg font-semibold tracking-tight text-on-surface">
                 Create additional workspace
-              </label>
-              <div className="flex flex-wrap gap-sm">
+              </h2>
+              <p className="mt-xs font-body text-body-sm text-secondary-muted">
+                Spin up a separate isolated workspace for another store,
+                warehouse, or brand.
+              </p>
+            </div>
+            <form onSubmit={handleCreateWorkspace} className="flex flex-col gap-sm">
+              <div className="flex flex-col sm:flex-row gap-sm">
                 <input
                   id="new-workspace-name"
                   type="text"
                   value={newWorkspaceName}
                   onChange={(e) => setNewWorkspaceName(e.target.value)}
                   placeholder="e.g. Regional Warehouse"
+                  aria-label="New workspace name"
                   disabled={creatingWorkspace}
-                  className="flex-1 min-w-[200px] rounded bg-surface-deep border border-outline/25 px-md py-sm font-body text-body-sm text-on-surface placeholder:text-secondary-muted focus:border-chart-forecast focus:outline-none"
+                  className="flex-1 rounded bg-surface-deep border border-white/[0.1] px-md py-sm font-body text-body-sm text-on-surface placeholder:text-secondary-muted focus:border-chart-forecast focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={creatingWorkspace}
-                  className="rounded bg-primary px-md py-sm font-label text-label-md text-on-primary hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
+                  className="rounded bg-primary px-md py-sm font-label text-label-md text-on-primary hover:bg-primary-hover disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {creatingWorkspace ? "Creating..." : "Create workspace"}
                 </button>
@@ -787,20 +867,36 @@ export default function SettingsPage() {
             </form>
           </section>
 
-          {/* Danger Zone: Owner-Only Workspace Deletion */}
-          <section className="dl-surface rounded-md border border-error/35 p-lg flex flex-col gap-md">
-            <div>
-              <span className="font-eyebrow text-eyebrow uppercase text-error">
-                Danger Zone
-              </span>
-              <h2 className="mt-xs font-headline text-headline-md text-on-surface">
-                Delete workspace
-              </h2>
-              <p className="mt-xs font-body text-body-sm text-secondary-muted">
-                Permanently deletes this workspace, its memberships, all
-                uploaded and processed datasets, and associated forecast data.
-                This action cannot be undone.
-              </p>
+          {/* Card 3: Danger Zone */}
+          <section className="rounded-lg border border-red-500/25 bg-red-500/[0.04] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] p-6 flex flex-col gap-md">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-md">
+              <div className="max-w-xl">
+                <span className="font-eyebrow text-eyebrow uppercase text-error">
+                  Danger Zone
+                </span>
+                <h2 className="mt-xs font-sans text-lg font-semibold tracking-tight text-on-surface">
+                  Delete workspace
+                </h2>
+                <p className="mt-xs font-body text-body-sm text-secondary-muted">
+                  Permanently deletes this workspace, its memberships, and all
+                  uploaded datasets. This action cannot be undone.
+                </p>
+              </div>
+
+              {isOwner && !confirmingDeleteWorkspace && (
+                <button
+                  type="button"
+                  disabled={selectedBusinessId === null}
+                  onClick={() => {
+                    setConfirmingDeleteWorkspace(true);
+                    setDeleteConfirmText("");
+                    setDeleteWorkspaceError("");
+                  }}
+                  className="rounded border border-red-500/40 bg-red-500/10 px-md py-sm font-label text-label-md text-error hover:bg-red-500/20 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Delete workspace
+                </button>
+              )}
             </div>
 
             {deleteWorkspaceSuccess && (
@@ -810,79 +906,66 @@ export default function SettingsPage() {
             )}
 
             {!isOwner ? (
-              <p className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
+              <p className="rounded bg-surface-deep/70 px-md py-sm font-body text-body-sm text-secondary-muted">
                 Only the workspace owner can delete this workspace.
               </p>
-            ) : !confirmingDeleteWorkspace ? (
-              <div>
-                <button
-                  type="button"
-                  disabled={selectedBusinessId === null}
-                  onClick={() => {
-                    setConfirmingDeleteWorkspace(true);
-                    setDeleteConfirmText("");
-                    setDeleteWorkspaceError("");
-                  }}
-                  className="rounded border border-error/50 bg-error/10 px-md py-sm font-label text-label-md text-error hover:bg-error/20 disabled:opacity-60 cursor-pointer"
-                >
-                  Delete workspace
-                </button>
-              </div>
             ) : (
-              <form
-                onSubmit={handleDeleteWorkspace}
-                className="flex flex-col gap-sm rounded bg-surface-deep/80 border border-error/30 p-md"
-              >
-                <label
-                  htmlFor="delete-workspace-confirm"
-                  className="font-body text-body-sm text-on-surface"
+              confirmingDeleteWorkspace && (
+                <form
+                  onSubmit={handleDeleteWorkspace}
+                  className="flex flex-col gap-sm rounded-md bg-surface-deep/80 border border-red-500/30 p-md"
                 >
-                  Type{" "}
-                  <span className="font-label text-error">
-                    {selectedBusiness?.business_name}
-                  </span>{" "}
-                  to permanently delete this workspace:
-                </label>
-                <input
-                  id="delete-workspace-confirm"
-                  type="text"
-                  value={deleteConfirmText}
-                  onChange={(e) => setDeleteConfirmText(e.target.value)}
-                  placeholder={
-                    selectedBusiness?.business_name ?? "Workspace name"
-                  }
-                  disabled={deletingWorkspace}
-                  className="rounded bg-surface-deep border border-outline/30 px-md py-sm font-body text-body-sm text-on-surface focus:border-error focus:outline-none"
-                />
-                {deleteWorkspaceError && (
-                  <p role="alert" className="font-body text-body-sm text-error">
-                    {deleteWorkspaceError}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-sm pt-xs">
-                  <button
-                    type="submit"
-                    disabled={deletingWorkspace}
-                    className="rounded bg-error px-md py-sm font-label text-label-md text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  <label
+                    htmlFor="delete-workspace-confirm"
+                    className="font-body text-body-sm text-on-surface"
                   >
-                    {deletingWorkspace
-                      ? "Deleting workspace..."
-                      : "Permanently delete workspace"}
-                  </button>
-                  <button
-                    type="button"
+                    Type{" "}
+                    <span className="font-label text-error">
+                      {selectedBusiness?.business_name}
+                    </span>{" "}
+                    to permanently delete this workspace:
+                  </label>
+                  <input
+                    id="delete-workspace-confirm"
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder={
+                      selectedBusiness?.business_name ?? "Workspace name"
+                    }
                     disabled={deletingWorkspace}
-                    onClick={() => {
-                      setConfirmingDeleteWorkspace(false);
-                      setDeleteConfirmText("");
-                      setDeleteWorkspaceError("");
-                    }}
-                    className="rounded border border-outline/25 px-md py-sm font-label text-label-md text-secondary-muted hover:text-on-surface cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
+                    className="rounded bg-surface-deep border border-white/[0.1] px-md py-sm font-body text-body-sm text-on-surface focus:border-error focus:outline-none"
+                  />
+                  {deleteWorkspaceError && (
+                    <p role="alert" className="font-body text-body-sm text-error">
+                      {deleteWorkspaceError}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-sm pt-xs">
+                    <button
+                      type="submit"
+                      disabled={deletingWorkspace}
+                      className="rounded bg-error px-md py-sm font-label text-label-md text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                    >
+                      {deletingWorkspace
+                        ? "Deleting workspace..."
+                        : "Permanently delete workspace"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingWorkspace}
+                      onClick={() => {
+                        setConfirmingDeleteWorkspace(false);
+                        setDeleteConfirmText("");
+                        setDeleteWorkspaceError("");
+                      }}
+                      className="rounded border border-white/[0.1] px-md py-sm font-label text-label-md text-secondary-muted hover:text-on-surface cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )
             )}
           </section>
         </div>
@@ -890,9 +973,10 @@ export default function SettingsPage() {
 
       {/* SECTION 2: TEAM & PERMISSIONS */}
       {activeTab === "team" && (
-        <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
+        <div className="max-w-3xl space-y-6">
+          <section className="dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] p-6 flex flex-col gap-md">
           <div>
-            <h2 className="font-headline text-headline-md text-on-surface">
+            <h2 className="font-sans text-lg font-semibold tracking-tight text-on-surface">
               Team &amp; Permissions
             </h2>
             <p className="mt-xs font-body text-body-sm text-secondary-muted">
@@ -944,76 +1028,137 @@ export default function SettingsPage() {
                 <p className="font-body text-body-sm text-secondary-muted">
                   Loading members...
                 </p>
-              ) : members.length === 0 ? (
-                <p className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
-                  No team members found for this workspace.
-                </p>
               ) : (
-                <ul className="divide-y divide-outline/15 text-body-sm">
-                  {members.map((member) => (
-                    <li
-                      key={member.user_id}
-                      className="flex flex-wrap items-center justify-between gap-sm py-sm"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-label text-label-md text-on-surface truncate">
-                          {member.email}
-                        </p>
-                        <p className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
-                          {member.role} · User #{member.user_id}
-                        </p>
-                      </div>
-
-                      {member.role !== "owner" && (
-                        <div className="flex items-center gap-xs">
-                          {confirmRemoveId === member.user_id ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={removingUserId === member.user_id}
-                                onClick={() =>
-                                  void handleRemoveMember(member.user_id)
-                                }
-                                className="rounded border border-error/50 bg-error/15 px-sm py-xs font-label text-label-sm text-error hover:bg-error/25 cursor-pointer"
-                              >
-                                {removingUserId === member.user_id
-                                  ? "Removing..."
-                                  : "Confirm remove"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmRemoveId(null)}
-                                className="rounded px-sm py-xs font-label text-label-sm text-secondary-muted hover:text-on-surface cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmRemoveId(member.user_id)}
-                              className="rounded border border-outline/25 px-sm py-xs font-label text-label-sm text-secondary-muted hover:border-error/45 hover:text-error cursor-pointer"
+                <>
+                  {members.some((m) => m.status === "PENDING") && (
+                    <div className="rounded-md border border-chart-forecast/30 bg-surface-deep/80 p-md flex flex-col gap-sm">
+                      <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                        Pending requests (
+                        {members.filter((m) => m.status === "PENDING").length})
+                      </span>
+                      <ul className="divide-y divide-white/[0.08] text-body-sm">
+                        {members
+                          .filter((m) => m.status === "PENDING")
+                          .map((req) => (
+                            <li
+                              key={req.user_id}
+                              className="flex flex-wrap items-center justify-between gap-sm py-sm"
                             >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                              <div className="min-w-0">
+                                <p className="font-label text-label-md text-on-surface truncate">
+                                  {req.email}
+                                </p>
+                                <p className="font-body text-body-sm text-secondary-muted">
+                                  Requested {formatDateTime(req.created_at)}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-xs">
+                                <button
+                                  type="button"
+                                  disabled={removingUserId === req.user_id}
+                                  onClick={() =>
+                                    void handleApproveMember(req.user_id)
+                                  }
+                                  className="rounded bg-primary px-sm py-xs font-label text-label-sm text-on-primary hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={removingUserId === req.user_id}
+                                  onClick={() =>
+                                    void handleRejectMember(req.user_id)
+                                  }
+                                  className="rounded border border-error/45 bg-error/10 px-sm py-xs font-label text-label-sm text-error hover:bg-error/20 disabled:opacity-60 cursor-pointer"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {members.filter((m) => m.status !== "PENDING").length === 0 ? (
+                    <p className="rounded bg-surface-deep/70 p-md font-body text-body-sm text-secondary-muted">
+                      No approved team members found for this workspace.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-outline/15 text-body-sm">
+                      {members
+                        .filter((m) => m.status !== "PENDING")
+                        .map((member) => (
+                          <li
+                            key={member.user_id}
+                            className="flex flex-wrap items-center justify-between gap-sm py-sm"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-label text-label-md text-on-surface truncate">
+                                {member.email}
+                              </p>
+                              <p className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                                {member.role} · User #{member.user_id}
+                              </p>
+                            </div>
+
+                            {member.role !== "owner" && (
+                              <div className="flex items-center gap-xs">
+                                {confirmRemoveId === member.user_id ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        removingUserId === member.user_id
+                                      }
+                                      onClick={() =>
+                                        void handleRemoveMember(member.user_id)
+                                      }
+                                      className="rounded border border-error/50 bg-error/15 px-sm py-xs font-label text-label-sm text-error hover:bg-error/25 cursor-pointer"
+                                    >
+                                      {removingUserId === member.user_id
+                                        ? "Removing..."
+                                        : "Confirm remove"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmRemoveId(null)}
+                                      className="rounded px-sm py-xs font-label text-label-sm text-secondary-muted hover:text-on-surface cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmRemoveId(member.user_id)
+                                    }
+                                    className="rounded border border-outline/25 px-sm py-xs font-label text-label-sm text-secondary-muted hover:border-error/45 hover:text-error cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </>
               )}
             </>
           )}
         </section>
+        </div>
       )}
 
       {/* SECTION 3: ACCOUNT */}
       {activeTab === "account" && (
-        <div className="grid gap-lg lg:grid-cols-2">
-          <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
+        <div className="max-w-3xl space-y-6">
+          <section className="dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] p-6 flex flex-col gap-md">
             <div>
-              <h2 className="font-headline text-headline-md text-on-surface">
+              <h2 className="font-sans text-lg font-semibold tracking-tight text-on-surface">
                 Account profile
               </h2>
               <p className="mt-xs font-body text-body-sm text-secondary-muted">
@@ -1037,7 +1182,7 @@ export default function SettingsPage() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-sm py-sm">
                 <dt className="text-secondary-muted">Account created</dt>
-                <dd className="font-metric text-metric-sm text-on-surface">
+                <dd className="font-metric text-metric-sm tabular-nums text-on-surface">
                   {formatDateTime(user?.created_at)}
                 </dd>
               </div>
@@ -1048,9 +1193,9 @@ export default function SettingsPage() {
             </p>
           </section>
 
-          <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
+          <section className="dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] p-6 flex flex-col gap-md">
             <div>
-              <h2 className="font-headline text-headline-md text-on-surface">
+              <h2 className="font-sans text-lg font-semibold tracking-tight text-on-surface">
                 Change password
               </h2>
               <p className="mt-xs font-body text-body-sm text-secondary-muted">
@@ -1134,11 +1279,11 @@ export default function SettingsPage() {
 
       {/* SECTION 4: DATA & STORAGE */}
       {activeTab === "data" && (
-        <div className="grid gap-lg lg:grid-cols-3">
-          <section className="dl-surface rounded-md p-lg flex flex-col gap-md lg:col-span-2">
+        <div className="max-w-3xl space-y-6">
+          <section className="dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] p-6 flex flex-col gap-md">
             <div className="flex flex-wrap items-center justify-between gap-sm">
               <div>
-                <h2 className="font-headline text-headline-md text-on-surface">
+                <h2 className="font-sans text-lg font-semibold tracking-tight text-on-surface">
                   Workspace datasets
                 </h2>
                 <p className="mt-xs font-body text-body-sm text-secondary-muted">
@@ -1266,9 +1411,9 @@ export default function SettingsPage() {
             )}
           </section>
 
-          <section className="dl-surface rounded-md p-lg flex flex-col gap-md">
+          <section className="dl-surface rounded-lg border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] p-6 flex flex-col gap-md">
             <div>
-              <h2 className="font-headline text-headline-md text-on-surface">
+              <h2 className="font-sans text-lg font-semibold tracking-tight text-on-surface">
                 Upload limits
               </h2>
               <p className="mt-xs font-body text-body-sm text-secondary-muted">

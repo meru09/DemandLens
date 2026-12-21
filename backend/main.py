@@ -20,6 +20,7 @@ from backend.schemas import (
 from fastapi.middleware.cors import CORSMiddleware
 from backend.auth import get_current_user, router as auth_router
 from backend.business import router as business_router
+from sqlalchemy import text
 from backend.database import Base, engine
 from backend.business_products import router as business_products_router
 
@@ -30,6 +31,26 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    if str(engine.url).startswith("sqlite"):
+        with engine.begin() as conn:
+            cols = {
+                row[1]
+                for row in conn.execute(
+                    text("PRAGMA table_info(business_members)")
+                ).fetchall()
+            }
+            if cols and "status" not in cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE business_members ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'APPROVED'"
+                    )
+                )
+            if cols and "created_at" not in cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE business_members ADD COLUMN created_at DATETIME"
+                    )
+                )
     yield
 
 app = FastAPI(

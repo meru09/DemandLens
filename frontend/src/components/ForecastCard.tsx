@@ -82,7 +82,7 @@ export default function ForecastCard({
         )}
       </div>
 
-      <div className="bg-surface-deep/70 rounded px-md py-sm flex items-baseline justify-between gap-sm">
+      <div className="bg-surface-deep/70 rounded border border-outline/15 px-md py-sm flex flex-col gap-xs">
         <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
           Total ({horizonCount}w)
         </span>

@@ -97,6 +97,7 @@
   --color-danger: var(--error);
 
   /* Typography */
+  --font-serif: var(--font-playfair-display), Georgia, serif;
   --font-display: var(--font-playfair-display), Georgia, serif;
   --font-headline: var(--font-playfair-display), Georgia, serif;
   --font-title: var(--font-plus-jakarta-sans), system-ui, sans-serif;
@@ -109,23 +110,23 @@
 
   /* Named Type Scale */
   --text-display-lg: 56px;
-  --text-display-lg--line-height: 62px;
-  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg--line-height: 1.08;
+  --text-display-lg--letter-spacing: -0.02em;
   --text-display-lg--font-weight: 700;
 
   --text-display-lg-mobile: 34px;
-  --text-display-lg-mobile--line-height: 40px;
-  --text-display-lg-mobile--letter-spacing: -0.25px;
+  --text-display-lg-mobile--line-height: 1.1;
+  --text-display-lg-mobile--letter-spacing: -0.02em;
   --text-display-lg-mobile--font-weight: 700;
 
   --text-headline-lg: 36px;
-  --text-headline-lg--line-height: 44px;
-  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--line-height: 1.12;
+  --text-headline-lg--letter-spacing: -0.02em;
   --text-headline-lg--font-weight: 700;
 
   --text-headline-lg-mobile: 28px;
-  --text-headline-lg-mobile--line-height: 34px;
-  --text-headline-lg-mobile--letter-spacing: -0.2px;
+  --text-headline-lg-mobile--line-height: 1.14;
+  --text-headline-lg-mobile--letter-spacing: -0.02em;
   --text-headline-lg-mobile--font-weight: 700;
 
   --text-headline-md: 26px;
@@ -246,7 +247,9 @@ body {
   outline-offset: 2px;
 }
 
-.tabular-nums {
+.tabular-nums,
+.font-metric,
+.font-mono {
   font-variant-numeric: tabular-nums;
 }
 
@@ -325,6 +328,26 @@ body {
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes drawLine {
+  from {
+    stroke-dashoffset: 900;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes panelEnter {
+  from {
+    opacity: 0;
     transform: translateY(6px);
   }
   to {
@@ -334,7 +357,45 @@ body {
 }
 
 .animate-fade-up {
-  animation: fadeSlideUp 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeSlideUp 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-panel-enter {
+  animation: panelEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dl-draw-hist {
+  stroke-dasharray: 900;
+  stroke-dashoffset: 0;
+  animation: drawLine 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dl-draw-fcst {
+  stroke-dasharray: 6 4;
+  animation: panelEnter 450ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
+.dl-spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.dl-spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 240ms ease;
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(143, 192, 218, 0.14),
+    transparent 65%
+  );
+}
+
+.dl-spotlight-card:hover::before {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

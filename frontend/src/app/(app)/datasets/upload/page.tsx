@@ -124,7 +124,7 @@ export default function DatasetUploadPage() {
           <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
             Step 1 of 3 · Data Ingestion
           </span>
-          <h1 className="mt-xs font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+          <h1 className="mt-xs font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
             Upload sales data
           </h1>
           <p className="mt-xs font-body text-body-md text-secondary-muted">

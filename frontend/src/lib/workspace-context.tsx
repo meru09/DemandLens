@@ -28,6 +28,7 @@ type WorkspaceContextValue = {
   token: string | null;
   user: AuthUser | null;
   businesses: BusinessMembership[];
+  pendingBusinesses: BusinessMembership[];
   selectedBusinessId: number | null;
   selectedBusiness: BusinessMembership | null;
   setSelectedBusinessId: (businessId: number | null) => void;
@@ -209,15 +210,19 @@ export function WorkspaceProvider({
         ),
       ]);
 
+      const approvedList = membershipList.filter(
+        (b) => (b.status ?? "APPROVED") === "APPROVED"
+      );
+
       setUser(me);
       setBusinesses(membershipList);
 
       const storedBusinessId = readStoredId(SELECTED_BUSINESS_KEY);
       const nextBusinessId =
         storedBusinessId !== null &&
-        membershipList.some((b) => b.business_id === storedBusinessId)
+        approvedList.some((b) => b.business_id === storedBusinessId)
           ? storedBusinessId
-          : (membershipList[0]?.business_id ?? null);
+          : (approvedList[0]?.business_id ?? null);
 
       setSelectedBusinessId(nextBusinessId);
 
@@ -355,10 +360,21 @@ export function WorkspaceProvider({
     [datasets]
   );
 
+  const approvedBusinesses = useMemo(
+    () => businesses.filter((b) => (b.status ?? "APPROVED") === "APPROVED"),
+    [businesses]
+  );
+
+  const pendingBusinesses = useMemo(
+    () => businesses.filter((b) => b.status === "PENDING"),
+    [businesses]
+  );
+
   const selectedBusiness = useMemo(
     () =>
-      businesses.find((b) => b.business_id === selectedBusinessId) ?? null,
-    [businesses, selectedBusinessId]
+      approvedBusinesses.find((b) => b.business_id === selectedBusinessId) ??
+      null,
+    [approvedBusinesses, selectedBusinessId]
   );
 
   const selectedDataset = useMemo(
@@ -373,7 +389,8 @@ export function WorkspaceProvider({
     () => ({
       token,
       user,
-      businesses,
+      businesses: approvedBusinesses,
+      pendingBusinesses,
       selectedBusinessId,
       selectedBusiness,
       setSelectedBusinessId,
@@ -397,7 +414,8 @@ export function WorkspaceProvider({
     [
       token,
       user,
-      businesses,
+      approvedBusinesses,
+      pendingBusinesses,
       selectedBusinessId,
       selectedBusiness,
       setSelectedBusinessId,

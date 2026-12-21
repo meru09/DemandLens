@@ -78,6 +78,10 @@ def validate_dataset_mapping(
 
     dataframe = read_uploaded_dataset(file_path)
 
+    total_rows = int(len(dataframe))
+    dataframe = dataframe.drop_duplicates().reset_index(drop=True)
+    duplicate_rows = total_rows - int(len(dataframe))
+
     selected_columns = {
         "date": date_column.strip(),
         "product": product_column.strip(),
@@ -192,6 +196,10 @@ def process_uploaded_dataset(
 
     dataframe = read_uploaded_dataset(file_path)
 
+    total_rows = int(len(dataframe))
+    dataframe = dataframe.drop_duplicates().reset_index(drop=True)
+    duplicate_rows = total_rows - int(len(dataframe))
+
     # Validate the selected column names.
     selected_columns = {
         "date": date_column.strip(),
@@ -254,17 +262,21 @@ def process_uploaded_dataset(
             "No valid positive-demand records were found in the uploaded file."
         )
 
+    removed_rows = duplicate_rows + int(excluded.sum())
+    retained_rows = int(valid.sum())
+
     # Create a transparent cleaning report.
     cleaning_report = {
-        "total_rows": int(len(dataframe)),
+        "total_rows": total_rows,
+        "duplicate_rows": duplicate_rows,
         "missing_dates": int(missing_dates.sum()),
         "invalid_dates": int(invalid_dates.sum()),
         "missing_products": int(missing_products.sum()),
         "missing_quantities": int(missing_quantities.sum()),
         "invalid_quantities": int(invalid_quantities.sum()),
         "nonpositive_quantities": int(nonpositive_quantities.sum()),
-        "removed_rows": int(excluded.sum()),
-        "retained_rows": int(valid.sum()),
+        "removed_rows": removed_rows,
+        "retained_rows": retained_rows,
     }
 
     # Reuse the existing weekly aggregation pipeline.

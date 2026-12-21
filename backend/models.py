@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -62,6 +63,10 @@ class BusinessMember(Base):
             "role IN ('owner', 'member')",
             name="check_business_member_role",
         ),
+        CheckConstraint(
+            "status IN ('APPROVED', 'PENDING')",
+            name="check_business_member_status",
+        ),
     )
 
     business_id: Mapped[int] = mapped_column(
@@ -74,6 +79,12 @@ class BusinessMember(Base):
     )
     role: Mapped[str] = mapped_column(
         String(20), default="member", nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), default="APPROVED", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
     )
 
     user: Mapped["User"] = relationship(back_populates="memberships")
@@ -157,4 +168,25 @@ class DatasetProcessing(Base):
         DateTime(timezone=True),
         default=utc_now,
         nullable=False,
+    )
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    token_hash: Mapped[str] = mapped_column(
+        String(64), unique=True, index=True, nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
     )

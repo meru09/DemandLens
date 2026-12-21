@@ -105,3 +105,39 @@ def test_process_uploaded_dataset_rejects_missing_file():
             product_column="Product",
             quantity_column="Quantity",
         )
+
+
+def test_process_uploaded_dataset_deduplicates_exact_rows_and_tracks_counts(tmp_path):
+    file_path = tmp_path / "duplicates_and_bad_qty.csv"
+
+    dataframe = pd.DataFrame({
+        "Date": [
+            "2024-01-01",
+            "2024-01-01",  # exact duplicate
+            "2024-01-08",
+            "2024-01-08",  # exact duplicate
+            "2024-01-15",  # missing quantity
+            "2024-01-22",  # zero quantity
+            "2024-01-29",  # negative quantity
+        ],
+        "Product": ["A", "A", "B", "B", "A", "A", "A"],
+        "Quantity": [10, 10, 5, 5, None, 0, -4],
+    })
+    dataframe.to_csv(file_path, index=False)
+
+    result = process_uploaded_dataset(
+        file_path,
+        date_column="Date",
+        product_column="Product",
+        quantity_column="Quantity",
+    )
+
+    report = result["cleaning_report"]
+    assert report["total_rows"] == 7
+    assert report["duplicate_rows"] == 2
+    assert report["missing_quantities"] == 1
+    assert report["nonpositive_quantities"] == 2
+    assert report["removed_rows"] == 5
+    assert report["retained_rows"] == 2
+    assert report["total_rows"] - report["removed_rows"] == report["retained_rows"]
+    assert result["weekly_sales"]["UnitsSold"].sum() == 15

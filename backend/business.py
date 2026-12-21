@@ -11,6 +11,7 @@ from fastapi import (
     File,
     status,
 )
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user
@@ -18,6 +19,7 @@ from backend.database import get_db
 from backend.models import User, Business, BusinessMember, Dataset, DatasetProcessing
 from backend.business_schemas import (
     BusinessCreateRequest,
+    BusinessJoinRequest,
     BusinessDeleteResponse,
     BusinessMembershipResponse,
     BusinessDetailResponse,
@@ -58,6 +60,7 @@ def get_current_business(
         .filter(
             BusinessMember.business_id == business_id,
             BusinessMember.user_id == current_user.id,
+            BusinessMember.status == "APPROVED",
         )
         .first()
     )
@@ -81,6 +84,7 @@ def require_business_owner(
         .filter(
             BusinessMember.business_id == business_id,
             BusinessMember.user_id == current_user.id,
+            BusinessMember.status == "APPROVED",
         )
         .first()
     )
@@ -120,6 +124,7 @@ def get_my_businesses(
             business_id=membership.business.id,
             business_name=membership.business.business_name,
             role=membership.role,
+            status=membership.status,
         )
         for membership in memberships
     ]
@@ -173,6 +178,68 @@ def create_business_workspace(
     )
 
 
+@router.post(
+    "/join-request",
+    response_model=BusinessMembershipResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def request_to_join_business(
+    data: BusinessJoinRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    business = (
+        db.query(Business)
+        .filter(func.lower(Business.business_name) == data.business_name.lower())
+        .first()
+    )
+    if business is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No workspace found with that business name.",
+        )
+
+    existing = (
+        db.query(BusinessMember)
+        .filter(
+            BusinessMember.business_id == business.id,
+            BusinessMember.user_id == current_user.id,
+        )
+        .first()
+    )
+    if existing is not None:
+        detail = (
+            "You already have a pending request for this workspace."
+            if existing.status == "PENDING"
+            else "You are already a member of this workspace."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+        )
+
+    membership = BusinessMember(
+        user_id=current_user.id,
+        business_id=business.id,
+        role="member",
+        status="PENDING",
+    )
+    try:
+        db.add(membership)
+        db.commit()
+        db.refresh(membership)
+    except Exception:
+        db.rollback()
+        raise
+
+    return BusinessMembershipResponse(
+        business_id=business.id,
+        business_name=business.business_name,
+        role=membership.role,
+        status=membership.status,
+    )
+
+
 @router.get(
     "/{business_id}",
     response_model=BusinessDetailResponse,
@@ -183,7 +250,10 @@ def get_business_details(
 ):
     member_count = (
         db.query(BusinessMember)
-        .filter(BusinessMember.business_id == business.id)
+        .filter(
+            BusinessMember.business_id == business.id,
+            BusinessMember.status == "APPROVED",
+        )
         .count()
     )
     dataset_count = (
@@ -235,6 +305,68 @@ def rename_business_workspace(
         business_id=business.id,
         business_name=business.business_name,
         role="owner",
+    )
+
+
+@router.post(
+    "/join-request",
+    response_model=BusinessMembershipResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def request_to_join_business(
+    data: BusinessJoinRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    business = (
+        db.query(Business)
+        .filter(func.lower(Business.business_name) == data.business_name.lower())
+        .first()
+    )
+    if business is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No workspace found with that business name.",
+        )
+
+    existing = (
+        db.query(BusinessMember)
+        .filter(
+            BusinessMember.business_id == business.id,
+            BusinessMember.user_id == current_user.id,
+        )
+        .first()
+    )
+    if existing is not None:
+        detail = (
+            "You already have a pending request for this workspace."
+            if existing.status == "PENDING"
+            else "You are already a member of this workspace."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+        )
+
+    membership = BusinessMember(
+        user_id=current_user.id,
+        business_id=business.id,
+        role="member",
+        status="PENDING",
+    )
+    try:
+        db.add(membership)
+        db.commit()
+        db.refresh(membership)
+    except Exception:
+        db.rollback()
+        raise
+
+    return BusinessMembershipResponse(
+        business_id=business.id,
+        business_name=business.business_name,
+        role=membership.role,
+        status=membership.status,
     )
 
 
@@ -325,9 +457,84 @@ def list_business_members(
             user_id=m.user.id,
             email=m.user.email,
             role=m.role,
+            status=m.status,
+            created_at=m.created_at,
         )
         for m in memberships
     ]
+
+
+@router.post(
+    "/{business_id}/members/{member_id}/approve",
+    response_model=BusinessMemberDetailResponse,
+)
+def approve_business_member(
+    member_id: int,
+    business: Business = Depends(require_business_owner),
+    db: Session = Depends(get_db),
+):
+    membership = (
+        db.query(BusinessMember)
+        .filter(
+            BusinessMember.business_id == business.id,
+            BusinessMember.user_id == member_id,
+        )
+        .first()
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Member request not found.",
+        )
+
+    membership.status = "APPROVED"
+    db.commit()
+    db.refresh(membership)
+
+    return BusinessMemberDetailResponse(
+        user_id=membership.user.id,
+        email=membership.user.email,
+        role=membership.role,
+        status=membership.status,
+        created_at=membership.created_at,
+    )
+
+
+@router.post(
+    "/{business_id}/members/{member_id}/reject",
+    response_model=BusinessMemberRemoveResponse,
+)
+def reject_business_member(
+    member_id: int,
+    business: Business = Depends(require_business_owner),
+    db: Session = Depends(get_db),
+):
+    membership = (
+        db.query(BusinessMember)
+        .filter(
+            BusinessMember.business_id == business.id,
+            BusinessMember.user_id == member_id,
+        )
+        .first()
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Member request not found.",
+        )
+    if membership.role == "owner" or membership.status != "PENDING":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only pending member requests can be rejected.",
+        )
+
+    db.delete(membership)
+    db.commit()
+    return BusinessMemberRemoveResponse(
+        business_id=business.id,
+        user_id=member_id,
+        removed=True,
+    )
 
 
 @router.post(
@@ -774,6 +981,7 @@ def process_business_dataset(
         business_id=current_business.id,
         status=dataset.status,
         total_rows=report["total_rows"],
+        duplicate_rows=report["duplicate_rows"],
         retained_rows=report["retained_rows"],
         removed_rows=report["removed_rows"],
         cleaning_report=report,

@@ -9,9 +9,22 @@ class BusinessMembershipResponse(BaseModel):
     business_id: int
     business_name: str
     role: str
+    status: str = "APPROVED"
 
 
 class BusinessCreateRequest(BaseModel):
+    business_name: str = Field(min_length=2, max_length=150)
+
+    @field_validator("business_name")
+    @classmethod
+    def normalize_business_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Business name must be at least 2 characters.")
+        return cleaned
+
+
+class BusinessJoinRequest(BaseModel):
     business_name: str = Field(min_length=2, max_length=150)
 
     @field_validator("business_name")
@@ -49,6 +62,8 @@ class BusinessMemberDetailResponse(BaseModel):
     user_id: int
     email: EmailStr
     role: str
+    status: str = "APPROVED"
+    created_at: datetime | None = None
 
 
 class BusinessMemberAddRequest(BaseModel):
@@ -130,6 +145,7 @@ class DatasetProcessingResponse(BaseModel):
     business_id: int
     status: str
     total_rows: int
+    duplicate_rows: int = 0
     retained_rows: int
     removed_rows: int
     cleaning_report: dict

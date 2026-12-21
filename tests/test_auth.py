@@ -540,3 +540,96 @@ def test_business_with_no_datasets_returns_empty_list(client):
 
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_forgot_and_reset_password_flow(client, monkeypatch, test_session_factory):
+    from datetime import datetime, timedelta, timezone
+    from urllib.parse import parse_qs, urlparse
+    from backend.models import PasswordResetToken
+
+    client.post(
+        "/auth/register",
+        json={
+            "email": "resetme@demandlens.com",
+            "password": "OldPassword123!",
+            "business_name": "Reset Store",
+        },
+    )
+
+    # Unknown email returns generic 200 without dev_reset_url
+    unknown = client.post(
+        "/auth/forgot-password",
+        json={"email": "unknown@demandlens.com"},
+    )
+    assert unknown.status_code == 200
+    assert unknown.json()["dev_reset_url"] is None
+
+    # Production mode omits dev_reset_url even for existing user
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    prod_req = client.post(
+        "/auth/forgot-password",
+        json={"email": "resetme@demandlens.com"},
+    )
+    assert prod_req.status_code == 200
+    assert prod_req.json()["dev_reset_url"] is None
+
+    # Development mode returns dev_reset_url
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    dev_req = client.post(
+        "/auth/forgot-password",
+        json={"email": "RESETME@demandlens.com"},
+    )
+    assert dev_req.status_code == 200
+    dev_url = dev_req.json()["dev_reset_url"]
+    assert dev_url and "/reset-password?token=" in dev_url
+    raw_token = parse_qs(urlparse(dev_url).query)["token"][0]
+
+    # Reset password succeeds
+    reset_resp = client.post(
+        "/auth/reset-password",
+        json={"token": raw_token, "new_password": "NewPassword456!"},
+    )
+    assert reset_resp.status_code == 200
+
+    # Reusing the same token is rejected
+    reuse_resp = client.post(
+        "/auth/reset-password",
+        json={"token": raw_token, "new_password": "AnotherPassword789!"},
+    )
+    assert reuse_resp.status_code == 400
+
+    # Old password fails, new password succeeds
+    assert (
+        client.post(
+            "/auth/login",
+            json={"email": "resetme@demandlens.com", "password": "OldPassword123!"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/auth/login",
+            json={"email": "resetme@demandlens.com", "password": "NewPassword456!"},
+        ).status_code
+        == 200
+    )
+
+    # Expired token is rejected
+    dev_req2 = client.post(
+        "/auth/forgot-password",
+        json={"email": "resetme@demandlens.com"},
+    )
+    expired_token = parse_qs(urlparse(dev_req2.json()["dev_reset_url"]).query)["token"][0]
+    db = test_session_factory()
+    try:
+        latest = db.query(PasswordResetToken).order_by(PasswordResetToken.id.desc()).first()
+        latest.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+    finally:
+        db.close()
+
+    expired_resp = client.post(
+        "/auth/reset-password",
+        json={"token": expired_token, "new_password": "AnotherPassword789!"},
+    )
+    assert expired_resp.status_code == 400

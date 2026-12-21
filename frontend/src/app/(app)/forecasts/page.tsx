@@ -289,7 +289,7 @@ function ForecastsWorkbenchContent() {
           <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
             Product-Level Projection
           </span>
-          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
             Demand Forecasts
           </h1>
           <p className="font-body text-body-md text-secondary-muted max-w-2xl">
@@ -354,7 +354,7 @@ function ForecastsWorkbenchContent() {
         <div className="h-80 animate-pulse rounded-md border border-outline/20 bg-surface-elevated" />
       ) : processedDatasets.length === 0 ? (
         <section className="bg-surface-elevated border border-dashed border-outline/30 rounded-lg p-2xl text-center">
-          <h2 className="font-headline text-headline-md text-on-surface-elevated">
+          <h2 className="font-sans text-xl font-semibold tracking-tight text-on-surface-elevated">
             No processed dataset available
           </h2>
           <p className="mx-auto mt-sm max-w-md font-body text-body-md text-secondary-muted">
@@ -412,7 +412,7 @@ function ForecastsWorkbenchContent() {
               {/* Secondary Analytical Panels */}
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-stretch">
                 {/* Predicted Weekly Units */}
-                <article className="lg:col-span-5 dl-surface rounded-md p-lg flex flex-col justify-between gap-md">
+                <article className="lg:col-span-5 dl-surface rounded-md border border-chart-forecast/35 p-lg flex flex-col justify-between gap-md">
                   <div className="flex flex-col gap-md">
                     <div className="flex items-center justify-between gap-sm flex-wrap">
                       <div>
@@ -529,7 +529,7 @@ function ForecastsWorkbenchContent() {
                 </article>
 
                 {/* Evaluation & Baseline Comparison */}
-                <article className="lg:col-span-3 dl-surface rounded-md p-lg flex flex-col justify-between gap-md">
+                <article className="lg:col-span-3 dl-surface rounded-md border border-outline/25 p-lg flex flex-col justify-between gap-md">
                   <div className="flex flex-col gap-xs">
                     <h3 className="font-title text-title-lg text-on-surface-elevated">
                       Evaluation Metrics
@@ -753,7 +753,7 @@ function ForecastsWorkbenchContent() {
                   )}
 
                   {currentData.evaluation?.model_comparisons && (
-                    <article className="lg:col-span-7 dl-surface rounded-md p-lg flex flex-col gap-md">
+                    <article className="lg:col-span-7 dl-surface rounded-md border border-outline/25 p-lg flex flex-col gap-md">
                       <div>
                         <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted block">
                           Rolling-Origin Benchmark (W+1 to W+3)
@@ -798,8 +798,8 @@ function ForecastsWorkbenchContent() {
                                       {entry.label}
                                     </span>
                                     {entry.is_selected && (
-                                      <span className="font-eyebrow text-[10px] uppercase text-chart-forecast">
-                                        · Selected
+                                      <span className="inline-flex items-center rounded bg-primary-tint/30 border border-chart-forecast/35 px-1.5 py-0.5 font-eyebrow text-[10px] uppercase text-chart-forecast">
+                                        Selected
                                       </span>
                                     )}
                                   </div>

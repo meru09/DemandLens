@@ -267,7 +267,7 @@ function ProductsExplorerContent() {
           <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
             Business SKU Catalog
           </span>
-          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+          <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
             Product Demand Explorer
           </h1>
           <p className="font-body text-body-md text-secondary-muted max-w-2xl">
@@ -282,7 +282,7 @@ function ProductsExplorerContent() {
         <div className="h-80 animate-pulse rounded-md border border-outline/20 bg-surface-elevated" />
       ) : processedDatasets.length === 0 ? (
         <section className="bg-surface-elevated border border-dashed border-outline/30 rounded-lg p-2xl text-center">
-          <h2 className="font-headline text-headline-md text-on-surface-elevated">
+          <h2 className="font-sans text-xl font-semibold tracking-tight text-on-surface-elevated">
             No processed dataset available
           </h2>
           <p className="mx-auto mt-sm max-w-md font-body text-body-md text-secondary-muted">
@@ -455,7 +455,7 @@ function ProductsExplorerContent() {
                     <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
                       Total units · Latest week
                     </span>
-                    <div className="flex items-baseline justify-between gap-xs">
+                    <div className="flex flex-col gap-xs">
                       <span className="font-metric text-metric-lg tabular-nums text-on-surface-elevated">
                         {totalUnitsSold.toLocaleString("en-US", {
                           maximumFractionDigits: 0,

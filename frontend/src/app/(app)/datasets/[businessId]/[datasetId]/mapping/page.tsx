@@ -285,7 +285,7 @@ export default function DatasetMappingPage() {
             <span className="font-eyebrow text-eyebrow uppercase text-chart-forecast">
               Step 2 &amp; 3 · Schema mapping &amp; cleaning
             </span>
-            <h1 className="mt-xs font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+            <h1 className="mt-xs font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
               Configure dataset
             </h1>
             <p className="mt-xs font-body text-body-md text-secondary-muted">
@@ -521,21 +521,99 @@ export default function DatasetMappingPage() {
                 </div>
               </div>
 
+              {processingResult.total_rows > 0 && (
+                <div className="mt-md space-y-1.5">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-surface-deep flex">
+                    <div
+                      className="h-full bg-chart-forecast transition-all"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          (processingResult.retained_rows /
+                            processingResult.total_rows) *
+                            100
+                        ).toFixed(1)}%`,
+                      }}
+                    />
+                    <div
+                      className="h-full bg-warning/80 transition-all"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          (processingResult.removed_rows /
+                            processingResult.total_rows) *
+                            100
+                        ).toFixed(1)}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between font-metric text-[11px] text-secondary-muted tabular-nums">
+                    <span>
+                      {(
+                        (processingResult.retained_rows /
+                          processingResult.total_rows) *
+                        100
+                      ).toFixed(1)}
+                      % retained
+                    </span>
+                    <span>
+                      {(
+                        (processingResult.removed_rows /
+                          processingResult.total_rows) *
+                        100
+                      ).toFixed(1)}
+                      % removed
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {extraCleaningMetrics.length > 0 && (
                 <div className="mt-md grid gap-sm sm:grid-cols-2 lg:grid-cols-4">
-                  {extraCleaningMetrics.map(([key, value]) => (
-                    <div
-                      key={key}
-                      className="rounded bg-surface-deep/70 px-md py-sm"
-                    >
-                      <p className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
-                        {formatReportLabel(key)}
-                      </p>
-                      <p className="mt-xs font-metric text-metric-md tabular-nums text-on-surface">
-                        {Number(value).toLocaleString("en-US")}
-                      </p>
-                    </div>
-                  ))}
+                  {extraCleaningMetrics.map(([key, value]) => {
+                    const count = Number(value);
+                    const hasIssues = count > 0;
+                    return (
+                      <div
+                        key={key}
+                        className={`rounded bg-surface-deep/70 px-md py-sm border transition-colors ${
+                          hasIssues
+                            ? "border-warning/35"
+                            : "border-outline/15 opacity-70"
+                        }`}
+                      >
+                        <p className="flex items-center gap-1.5 font-eyebrow text-eyebrow uppercase text-secondary-muted">
+                          {hasIssues && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-warning shrink-0" />
+                          )}
+                          <span>{formatReportLabel(key)}</span>
+                        </p>
+                        <p
+                          className={`mt-xs font-metric text-metric-md tabular-nums ${
+                            hasIssues ? "text-on-surface-elevated" : "text-secondary-muted"
+                          }`}
+                        >
+                          {count.toLocaleString("en-US")}
+                        </p>
+                      </div>
+                    );
+                  })}
+
+                  <div className="rounded border border-chart-forecast/30 bg-surface-deep/70 px-md py-sm">
+                    <p className="flex items-center gap-1.5 font-eyebrow text-eyebrow uppercase text-chart-forecast">
+                      <span className="h-1.5 w-1.5 rounded-full bg-chart-forecast shrink-0" />
+                      <span>Clean rate</span>
+                    </p>
+                    <p className="mt-xs font-metric text-metric-md tabular-nums text-chart-forecast">
+                      {processingResult.total_rows > 0
+                        ? `${(
+                            (processingResult.retained_rows /
+                              processingResult.total_rows) *
+                            100
+                          ).toFixed(1)}%`
+                        : "—"}
+                    </p>
+                  </div>
                 </div>
               )}
 

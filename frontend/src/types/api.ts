@@ -160,12 +160,15 @@ export type BusinessMembership = {
   business_id: number;
   business_name: string;
   role: "owner" | "member";
+  status?: "APPROVED" | "PENDING";
 };
 
 export type BusinessMemberDetail = {
   user_id: number;
   email: string;
   role: "owner" | "member";
+  status?: "APPROVED" | "PENDING";
+  created_at?: string | null;
 };
 
 export type DatasetListItem = {
@@ -243,10 +246,12 @@ export type DatasetProcessingResponse = {
   business_id: number;
   status: string;
   total_rows: number;
+  duplicate_rows?: number;
   retained_rows: number;
   removed_rows: number;
   cleaning_report: {
     total_rows: number;
+    duplicate_rows?: number;
     retained_rows: number;
     removed_rows: number;
     [key: string]: unknown;

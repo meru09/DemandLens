@@ -21,7 +21,7 @@ export default function DashboardHeader({
         <span className="font-eyebrow text-eyebrow uppercase text-secondary-muted">
           Retail intelligence
         </span>
-        <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface">
+        <h1 className="font-headline text-headline-lg-mobile lg:text-headline-lg tracking-[-0.02em] leading-[1.08] text-on-surface">
           Demand Overview
         </h1>
         <p className="font-body text-body-md text-secondary-muted">
