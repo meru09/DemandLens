@@ -249,3 +249,100 @@ def test_end_to_end_r2_workflow_reprocess_delete_and_tenant_isolation(client, mo
 
     # Deleting workspace B does not fail when no R2 objects exist
     assert client.delete(f"/businesses/{biz_b}", headers=headers_b).status_code == 200
+
+
+def test_neon_missing_config_raises_configuration_error(monkeypatch):
+    monkeypatch.setenv("STORAGE_BACKEND", "neon")
+    for var in (
+        "AWS_ENDPOINT_URL_S3",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_REGION",
+        "NEON_STORAGE_BUCKET",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    with pytest.raises(storage.StorageConfigurationError):
+        storage.save_upload_fileobj(
+            business_id=1,
+            extension=".csv",
+            fileobj=BytesIO(b"a,b\n1,2\n"),
+            local_upload_dir=Path("/tmp/unused"),
+        )
+
+
+def test_neon_storage_round_trip_and_legacy_local_path(monkeypatch, tmp_path):
+    fake_neon = FakeR2Client()
+    monkeypatch.setenv("STORAGE_BACKEND", "neon")
+    monkeypatch.setattr(storage, "_create_neon_client", lambda: (fake_neon, "neon-bucket"))
+
+    raw_ref = storage.save_upload_fileobj(
+        business_id=11,
+        extension=".csv",
+        fileobj=BytesIO(b"InvoiceDate,StockCode,Quantity\n2025-01-06,SKU-N,9\n"),
+        local_upload_dir=tmp_path / "uploads",
+    )
+    assert storage.is_neon_reference(raw_ref) is True
+    assert storage.is_r2_reference(raw_ref) is False
+    assert raw_ref.startswith("neon://uploads/business_11/")
+    assert storage.exists(raw_ref) is True
+
+    with storage.open_local_copy(raw_ref) as tmp_csv:
+        assert b"SKU-N" in tmp_csv.read_bytes()
+    assert not tmp_csv.exists()
+
+    # Legacy local path must still be handled locally under STORAGE_BACKEND=neon
+    legacy_file = tmp_path / "legacy_neon.csv"
+    legacy_file.write_text("x,y\n1,2\n", encoding="utf-8")
+    assert storage.exists(str(legacy_file)) is True
+    with storage.open_local_copy(str(legacy_file)) as local_path:
+        assert local_path == legacy_file
+
+    storage.delete_object(raw_ref)
+    assert storage.exists(raw_ref) is False
+
+
+def test_end_to_end_neon_workflow_reprocess_delete(client, monkeypatch, tmp_path):
+    fake_neon = FakeR2Client()
+    monkeypatch.setenv("STORAGE_BACKEND", "neon")
+    monkeypatch.setattr(storage, "_create_neon_client", lambda: (fake_neon, "neon-bucket"))
+    monkeypatch.setattr("backend.business.UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr("backend.business.PROJECT_ROOT", tmp_path)
+
+    owner = _register(client, "neon_owner@example.com", "Neon Retail")
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    biz_id = owner["business"]["id"]
+
+    csv_bytes = (
+        b"InvoiceDate,StockCode,Quantity\n"
+        b"2025-01-06,SKU-1,10\n"
+        b"2025-01-13,SKU-1,12\n"
+        b"2025-01-20,SKU-1,15\n"
+        b"2025-01-27,SKU-1,18\n"
+    )
+    up_resp = client.post(
+        f"/businesses/{biz_id}/datasets/upload",
+        headers=headers,
+        files={"file": ("neon.csv", csv_bytes, "text/csv")},
+    )
+    assert up_resp.status_code == 201
+    ds_id = up_resp.json()["dataset_id"]
+
+    assert client.get(f"/businesses/{biz_id}/datasets/{ds_id}/preview", headers=headers).status_code == 200
+    assert (
+        client.put(
+            f"/businesses/{biz_id}/datasets/{ds_id}/mapping",
+            headers=headers,
+            json={"date_column": "InvoiceDate", "product_column": "StockCode", "quantity_column": "Quantity"},
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/businesses/{biz_id}/datasets/{ds_id}/process", headers=headers).status_code == 200
+    assert len([k for (_, k) in fake_neon.objects if k.startswith(f"processed/business_{biz_id}/")]) == 1
+
+    products = client.get(f"/businesses/{biz_id}/datasets/{ds_id}/products", headers=headers)
+    assert products.status_code == 200
+    assert products.json()["total_products"] == 1
+
+    assert client.delete(f"/businesses/{biz_id}/datasets/{ds_id}", headers=headers).status_code == 200
+    assert [k for (_, k) in fake_neon.objects if f"business_{biz_id}/" in k] == []

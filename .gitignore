@@ -241,3 +241,4 @@ data/uploads/
 
 # Local application database
 *.db
+.neon

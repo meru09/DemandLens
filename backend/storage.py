@@ -4,9 +4,10 @@ Object and local filesystem storage abstraction for DemandLens.
 Supports:
 - Local filesystem storage (default for local SQLite development)
 - Cloudflare R2 (S3-compatible object storage) when STORAGE_BACKEND=r2
+- Neon Object Storage (S3-compatible, path-style) when STORAGE_BACKEND=neon
 
-Legacy local filesystem paths (any reference without the ``r2://`` scheme)
-are always handled on the local filesystem and are never interpreted as R2 keys.
+Legacy local filesystem paths (any reference without ``r2://`` or ``neon://``)
+are always handled on the local filesystem and are never interpreted as remote keys.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from uuid import uuid4
 logger = logging.getLogger(__name__)
 
 R2_URI_PREFIX = "r2://"
+NEON_URI_PREFIX = "neon://"
 CHUNK_SIZE = 1024 * 1024  # 1 MB
 
 
@@ -48,11 +50,11 @@ class StorageConfigurationError(StorageError):
 
 
 def get_storage_backend() -> str:
-    """Return the active storage backend ('local' or 'r2')."""
+    """Return the active storage backend ('local', 'r2', or 'neon')."""
     backend = (os.getenv("STORAGE_BACKEND") or "local").strip().lower()
-    if backend not in {"local", "r2"}:
+    if backend not in {"local", "r2", "neon"}:
         raise StorageConfigurationError(
-            f"Unsupported STORAGE_BACKEND '{backend}'. Expected 'local' or 'r2'."
+            f"Unsupported STORAGE_BACKEND '{backend}'. Expected 'local', 'r2', or 'neon'."
         )
     return backend
 
@@ -62,14 +64,35 @@ def is_r2_reference(ref: str) -> bool:
     return isinstance(ref, str) and ref.startswith(R2_URI_PREFIX)
 
 
+def is_neon_reference(ref: str) -> bool:
+    """Return True only when the stored reference is an explicit Neon Object Storage URI."""
+    return isinstance(ref, str) and ref.startswith(NEON_URI_PREFIX)
+
+
+def is_remote_reference(ref: str) -> bool:
+    """Return True when the reference targets either R2 or Neon Object Storage."""
+    return is_r2_reference(ref) or is_neon_reference(ref)
+
+
+def extract_object_key(ref: str) -> str:
+    """Extract and validate a server-generated object key from a remote URI."""
+    if is_r2_reference(ref):
+        key = ref[len(R2_URI_PREFIX):].lstrip("/")
+    elif is_neon_reference(ref):
+        key = ref[len(NEON_URI_PREFIX):].lstrip("/")
+    else:
+        raise StorageConfigurationError("Reference is not a remote storage URI.")
+
+    if not key or ".." in Path(key).parts:
+        raise StorageConfigurationError("Invalid object storage key.")
+    return key
+
+
 def extract_r2_key(ref: str) -> str:
-    """Extract and validate a server-generated R2 object key from an r2:// URI."""
+    """Backward-compatible wrapper for extracting an R2 object key."""
     if not is_r2_reference(ref):
         raise StorageConfigurationError("Reference is not an R2 URI.")
-    key = ref[len(R2_URI_PREFIX):].lstrip("/")
-    if not key or ".." in Path(key).parts:
-        raise StorageConfigurationError("Invalid R2 object key.")
-    return key
+    return extract_object_key(ref)
 
 
 def build_upload_key(business_id: int, extension: str) -> str:
@@ -133,8 +156,75 @@ def _create_r2_client():
     return client, bucket_name
 
 
-def _translate_r2_exception(exc: Exception, action: str) -> StorageError:
-    """Classify S3/R2 client errors into auth, not-found, network, or generic errors."""
+def _get_neon_config() -> tuple[str, str, str, str, str]:
+    endpoint_url = (os.getenv("AWS_ENDPOINT_URL_S3") or "").strip()
+    access_key = (os.getenv("AWS_ACCESS_KEY_ID") or "").strip()
+    secret_key = (os.getenv("AWS_SECRET_ACCESS_KEY") or "").strip()
+    region = (os.getenv("AWS_REGION") or "").strip()
+    bucket_name = (os.getenv("NEON_STORAGE_BUCKET") or "").strip()
+
+    missing = [
+        name
+        for name, value in (
+            ("AWS_ENDPOINT_URL_S3", endpoint_url),
+            ("AWS_ACCESS_KEY_ID", access_key),
+            ("AWS_SECRET_ACCESS_KEY", secret_key),
+            ("AWS_REGION", region),
+            ("NEON_STORAGE_BUCKET", bucket_name),
+        )
+        if not value
+    ]
+    if missing:
+        raise StorageConfigurationError(
+            f"Missing required Neon Object Storage configuration: {', '.join(missing)}."
+        )
+    return endpoint_url, access_key, secret_key, region, bucket_name
+
+
+def _create_neon_client():
+    endpoint_url, access_key, secret_key, region, bucket_name = _get_neon_config()
+    try:
+        import boto3
+        from botocore.config import Config
+    except ImportError as exc:
+        raise StorageConfigurationError(
+            "boto3 is required when STORAGE_BACKEND=neon or reading neon:// objects."
+        ) from exc
+
+    client = boto3.client(
+        "s3",
+        endpoint_url=endpoint_url,
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        region_name=region,
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            connect_timeout=10,
+            read_timeout=30,
+            retries={"max_attempts": 2, "mode": "standard"},
+        ),
+    )
+    return client, bucket_name
+
+
+def _get_remote_client_for_ref(ref: str):
+    if is_neon_reference(ref):
+        return _create_neon_client(), "Neon Object Storage"
+    if is_r2_reference(ref):
+        return _create_r2_client(), "Cloudflare R2"
+    raise StorageConfigurationError("Reference is not a remote storage URI.")
+
+
+def _translate_r2_exception(
+    exc: Exception,
+    action: str,
+    provider_label: str = "Cloudflare R2",
+) -> StorageError:
+    """Classify S3/R2/Neon client errors into auth, not-found, network, or generic errors."""
+    if isinstance(exc, StorageError):
+        return exc
+
     try:
         from botocore.exceptions import (
             ClientError,
@@ -148,13 +238,13 @@ def _translate_r2_exception(exc: Exception, action: str) -> StorageError:
         return StorageError(f"Storage {action} failed: {exc}")
 
     if isinstance(exc, (NoCredentialsError, PartialCredentialsError)):
-        return StorageAuthError("Cloudflare R2 credentials are missing or incomplete.")
+        return StorageAuthError(f"{provider_label} credentials are missing or incomplete.")
 
     if isinstance(
         exc,
         (EndpointConnectionError, ConnectTimeoutError, ReadTimeoutError, ConnectionError, TimeoutError),
     ):
-        return StorageNetworkError(f"Cloudflare R2 network error during {action}.")
+        return StorageNetworkError(f"{provider_label} network error during {action}.")
 
     if isinstance(exc, ClientError):
         error_info = exc.response.get("Error", {})
@@ -162,13 +252,13 @@ def _translate_r2_exception(exc: Exception, action: str) -> StorageError:
         status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
 
         if code in {"NoSuchKey", "404", "NotFound"} or status_code == 404:
-            return StorageNotFoundError("Dataset object not found in Cloudflare R2.")
+            return StorageNotFoundError(f"Dataset object not found in {provider_label}.")
         if (
             code in {"AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "403", "401"}
             or status_code in {401, 403}
         ):
-            return StorageAuthError("Cloudflare R2 authentication or permission denied.")
-        return StorageError(f"Cloudflare R2 {action} failed (HTTP {status_code or code}).")
+            return StorageAuthError(f"{provider_label} authentication or permission denied.")
+        return StorageError(f"{provider_label} {action} failed (HTTP {status_code or code}).")
 
     return StorageError(f"Storage {action} failed.")
 
@@ -185,8 +275,16 @@ def save_upload_fileobj(
     backend = get_storage_backend()
     fileobj.seek(0)
 
-    if backend == "r2":
-        client, bucket_name = _create_r2_client()
+    if backend in {"r2", "neon"}:
+        if backend == "neon":
+            client, bucket_name = _create_neon_client()
+            prefix = NEON_URI_PREFIX
+            provider_label = "Neon Object Storage"
+        else:
+            client, bucket_name = _create_r2_client()
+            prefix = R2_URI_PREFIX
+            provider_label = "Cloudflare R2"
+
         key = build_upload_key(business_id, extension)
         extra_args = {"ContentType": content_type} if content_type else None
         try:
@@ -195,9 +293,9 @@ def save_upload_fileobj(
             else:
                 client.upload_fileobj(fileobj, bucket_name, key)
         except Exception as exc:
-            logger.warning("R2 upload failed for business_id=%s key=%s", business_id, key)
-            raise _translate_r2_exception(exc, "upload") from exc
-        return f"{R2_URI_PREFIX}{key}"
+            logger.warning("%s upload failed for business_id=%s key=%s", provider_label, business_id, key)
+            raise _translate_r2_exception(exc, "upload", provider_label) from exc
+        return f"{prefix}{key}"
 
     local_upload_dir.mkdir(parents=True, exist_ok=True)
     business_directory = local_upload_dir / f"business_{business_id}"
@@ -229,8 +327,16 @@ def save_processed_file(
     """Persist a processed weekly-sales CSV file to the active backend and return its reference."""
     backend = get_storage_backend()
 
-    if backend == "r2":
-        client, bucket_name = _create_r2_client()
+    if backend in {"r2", "neon"}:
+        if backend == "neon":
+            client, bucket_name = _create_neon_client()
+            prefix = NEON_URI_PREFIX
+            provider_label = "Neon Object Storage"
+        else:
+            client, bucket_name = _create_r2_client()
+            prefix = R2_URI_PREFIX
+            provider_label = "Cloudflare R2"
+
         key = build_processed_key(business_id, dataset_id)
         try:
             client.upload_file(
@@ -241,12 +347,13 @@ def save_processed_file(
             )
         except Exception as exc:
             logger.warning(
-                "R2 processed upload failed for business_id=%s dataset_id=%s",
+                "%s processed upload failed for business_id=%s dataset_id=%s",
+                provider_label,
                 business_id,
                 dataset_id,
             )
-            raise _translate_r2_exception(exc, "processed upload") from exc
-        return f"{R2_URI_PREFIX}{key}"
+            raise _translate_r2_exception(exc, "processed upload", provider_label) from exc
+        return f"{prefix}{key}"
 
     business_directory = local_processed_dir / f"business_{business_id}"
     business_directory.mkdir(parents=True, exist_ok=True)
@@ -264,18 +371,18 @@ def save_processed_file(
 
 
 def exists(ref: str) -> bool:
-    """Return True if the local file or R2 object exists."""
+    """Return True if the local file or remote object exists."""
     if not ref:
         return False
 
-    if is_r2_reference(ref):
-        key = extract_r2_key(ref)
-        client, bucket_name = _create_r2_client()
+    if is_remote_reference(ref):
+        key = extract_object_key(ref)
+        (client, bucket_name), provider_label = _get_remote_client_for_ref(ref)
         try:
             client.head_object(Bucket=bucket_name, Key=key)
             return True
         except Exception as exc:
-            translated = _translate_r2_exception(exc, "head")
+            translated = _translate_r2_exception(exc, "head", provider_label)
             if isinstance(translated, StorageNotFoundError):
                 return False
             raise translated from exc
@@ -285,19 +392,19 @@ def exists(ref: str) -> bool:
 
 @contextmanager
 def open_local_copy(ref: str) -> Iterator[Path]:
-    """Yield a readable local Path for either a local file or a temporary R2 download."""
+    """Yield a readable local Path for either a local file or a temporary remote download."""
     if not ref:
         raise StorageNotFoundError("Storage reference is empty.")
 
-    if not is_r2_reference(ref):
+    if not is_remote_reference(ref):
         local_path = Path(ref)
         if not local_path.is_file():
             raise StorageNotFoundError("Local dataset file not found.")
         yield local_path
         return
 
-    key = extract_r2_key(ref)
-    client, bucket_name = _create_r2_client()
+    key = extract_object_key(ref)
+    (client, bucket_name), provider_label = _get_remote_client_for_ref(ref)
     suffix = Path(key).suffix or ".tmp"
     tmp_file = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
     tmp_path = Path(tmp_file.name)
@@ -309,7 +416,7 @@ def open_local_copy(ref: str) -> Iterator[Path]:
         except Exception as exc:
             if isinstance(exc, StorageError):
                 raise
-            raise _translate_r2_exception(exc, "download") from exc
+            raise _translate_r2_exception(exc, "download", provider_label) from exc
 
         yield tmp_path
     finally:
@@ -317,17 +424,17 @@ def open_local_copy(ref: str) -> Iterator[Path]:
 
 
 def delete_object(ref: str) -> None:
-    """Delete a local file or R2 object safely, ignoring missing files."""
+    """Delete a local file or remote object safely, ignoring missing files."""
     if not ref:
         return
 
-    if is_r2_reference(ref):
-        key = extract_r2_key(ref)
-        client, bucket_name = _create_r2_client()
+    if is_remote_reference(ref):
+        key = extract_object_key(ref)
+        (client, bucket_name), provider_label = _get_remote_client_for_ref(ref)
         try:
             client.delete_object(Bucket=bucket_name, Key=key)
         except Exception as exc:
-            translated = _translate_r2_exception(exc, "delete")
+            translated = _translate_r2_exception(exc, "delete", provider_label)
             if isinstance(translated, StorageNotFoundError):
                 return
             raise translated from exc
